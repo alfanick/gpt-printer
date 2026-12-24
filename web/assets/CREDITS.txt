@@ -1,0 +1,8 @@
+Manrope Latin variable font, Copyright 2019 The Manrope Project Authors.
+SIL Open Font License 1.1. See OFL.txt.
+https://fontsource.org/fonts/manrope
+@fontsource-variable/manrope 5.3.2
+
+Ubuntu, Linux Mint, Debian, Fedora, Arch Linux and GitHub marks from
+Simple Icons 16.41.0 (CC0). Trademarks belong to their respective owners.
+https://github.com/simple-icons/simple-icons

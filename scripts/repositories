@@ -1,12 +1,31 @@
 #!/usr/bin/env bash
 # Recreate the entire Pages site from versioned, signed release assets.
 set -euo pipefail
+base=${REPOSITORY_URL:-https://alfanick.github.io/gpt-printer}
+base=${base%/}
+
+render_page() {
+    local destination=$1 version=$2 fingerprint=$3
+    # Only interpolate values safe for HTML, the displayed shell command and sed.
+    [[ $base =~ ^https://[A-Za-z0-9._:-]+(/[A-Za-z0-9._~/-]+)?$ ]] || { echo 'Invalid repository URL' >&2; exit 1; }
+    [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $fingerprint =~ ^[A-F0-9]{40}$ ]]
+    mkdir -p "$destination"
+    cp web/site.css web/site.js web/printer.svg web/icon.svg docs/screenshot.png "$destination/"
+    cp -R web/assets "$destination/"
+    sed -e "s|@VERSION@|$version|g" -e "s|@GPG_FINGERPRINT@|$fingerprint|g" \
+        -e "s|@REPOSITORY_URL@|$base|g" web/index.html > "$destination/index.html"
+}
+
+if [[ ${1:-} == --preview ]]; then
+    render_page "${2:-build/preview}" "$(scripts/version)" "$(sed -n 's/^    readonly fingerprint=//p' setup.sh)"
+    exit
+fi
+
 # shellcheck source=scripts/signing.sh
 source scripts/signing.sh
 prepare_key --production
 input=${1:-releases}
 site=${2:-site}
-base=${REPOSITORY_URL:-https://alfanick.github.io/gpt-printer}
 mkdir -p "$(dirname "$site")"
 mkdir "$site"
 mkdir -p "$site/apt/pool" "$site/rpm"
@@ -64,19 +83,4 @@ gpgcheck=1
 repo_gpgcheck=1
 gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-gpt-printer
 SRC
-cat > "$site/index.html" <<HTML
-<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>GPT Printer packages</title>
-<style>body{font:18px/1.55 system-ui;margin:8vh auto;padding:1rem;max-width:40rem}code{overflow-wrap:anywhere}</style>
-<h1>GPT Printer</h1>
-<p>Print a PDF or images to ChatGPT Desktop on Linux.</p>
-<p>On Ubuntu, Mint, Debian or Fedora, run this in a desktop terminal.</p>
-<code>curl -fsSL $base/setup.sh | bash</code>
-<p><a href="setup.sh">Inspect the installer</a> before you run it.</p>
-<p><a href="https://github.com/alfanick/gpt-printer#readme">Installation instructions</a>
- · <a href="https://github.com/alfanick/gpt-printer/releases">Releases</a></p>
-<p><a href="gpt-printer.sources">APT sources</a> · <a href="gpt-printer.repo">DNF repository</a>
- · <a href="signing-key.asc">Signing key</a></p>
-<code>$GPG_FINGERPRINT</code></html>
-HTML
+render_page "$site" "${latest##*/v}" "$GPG_FINGERPRINT"

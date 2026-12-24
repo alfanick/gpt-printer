@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 # Print the next workflow operation: skip, publish, or rebuild.
 set -euo pipefail
+latest_stable() {
+    gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+        --jq '.[] | select(.draft==false and .prerelease==false) | .tag_name' \
+        | sed -nE 's/^v([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' | sort -V | tail -1
+}
+
 version=$(scripts/version)
 tag="v$version"
 if [[ ${GITHUB_REF:-} == refs/tags/* ]]; then
@@ -16,7 +22,16 @@ case "${1:-}" in
             exit
         fi
         previous=$(scripts/version "$before")
-        [[ "$previous" != "$version" ]] || { echo skip; exit; }
+        if [[ "$previous" == "$version" ]]; then
+            # A site edit can reuse existing signed releases without creating a tag.
+            if git diff --quiet "$before" HEAD -- web/ docs/screenshot.png scripts/repositories; then
+                echo skip
+            else
+                latest=$(latest_stable)
+                if [[ -n $latest ]]; then echo rebuild; else echo skip; fi
+            fi
+            exit
+        fi
         dpkg --compare-versions "$version" gt "$previous" || { echo 'Version regression' >&2; exit 1; }
         ;;
     rebuild) echo rebuild; exit ;;
@@ -27,9 +42,7 @@ if git show-ref --verify --quiet "refs/tags/$tag"; then
     [[ $(git rev-parse "refs/tags/$tag^{commit}") == "$(git rev-parse HEAD)" ]] ||
         { echo "$tag already points to a different commit" >&2; exit 1; }
 fi
-latest=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-    --jq '.[] | select(.draft==false and .prerelease==false) | .tag_name' \
-    | sed -nE 's/^v([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' | sort -V | tail -1)
+latest=$(latest_stable)
 if [[ "$latest" == "$version" ]]; then
     echo rebuild
 elif [[ -z "$latest" ]] || dpkg --compare-versions "$version" gt "$latest"; then

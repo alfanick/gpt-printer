@@ -6,6 +6,8 @@
 [![Release](https://img.shields.io/github/v/release/alfanick/gpt-printer)](https://github.com/alfanick/gpt-printer/releases)
 [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
+[Website](https://alfanick.github.io/gpt-printer/) · [Install](https://alfanick.github.io/gpt-printer/#install) · [FAQ](https://alfanick.github.io/gpt-printer/#faq)
+
 ![Print to ChatGPT dialog showing a three-page Lake Lucerne guide, a preview, and an optional instruction for My Dot](docs/screenshot.png)
 
 ## Install

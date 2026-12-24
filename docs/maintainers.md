@@ -84,6 +84,27 @@ as releases accumulate.
 - On a suspected key compromise, disable deployments, revoke the key, notify
   users, and arrange an independently verified replacement before resuming.
 
+## GitHub Pages
+
+Edit the landing page in [web](../web/). Preview it from the repo root with
+Bash and Python 3. No signing keys or package tools are needed.
+
+```sh
+scripts/repositories --preview build/preview
+python3 -m http.server --bind 127.0.0.1 --directory build/preview 8000
+```
+
+Open `http://127.0.0.1:8000/`. Rerun the first command after
+edits. The preview uses the source version and the public fingerprint in
+`setup.sh`. Local package downloads and repository metadata are available
+in the full `build/test-site` build described below.
+
+After the first stable release, changes to `web/`, `docs/screenshot.png` or
+`scripts/repositories` on `main` trigger a Pages rebuild after CI passes.
+This keeps the page, installer and both repositories in a single deployment.
+The live page uses the latest verified stable release and the public signing
+fingerprint. A page update alone leaves the release version unchanged.
+
 ## Local package checks
 
 Use a disposable Ubuntu 24.04 builder. Run these commands in a clean checkout

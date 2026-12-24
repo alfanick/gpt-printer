@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 520" fill="none" stroke="#21231f" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round">
+  <title>A desktop printer turning a mountain postcard into a chat</title>
+  <defs>
+    <pattern id="dots" width="4" height="4" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r=".85" fill="#262a25" stroke="none"/>
+    </pattern>
+    <pattern id="grain" width="53" height="53" patternUnits="userSpaceOnUse">
+      <path stroke="#343833" stroke-width="1.1" d="M5 12h.1m14 9h.1m9-21h.1m12 29h.1m-8 17h.1m-3-12h.1m-18-2h.1m29-20h.1m-36 33h.1m43 5h.1m0-31h.1m-16-4h.1m-17 33h.1M7 25h.1M20 6h.1m-3 33h.1"/>
+    </pattern>
+    <clipPath id="landscape"><rect x="15" y="15" width="203" height="130" rx="1"/></clipPath>
+    <path id="vent" d="M0 0V22" stroke-width="3.4"/>
+    <g id="glint" fill="#ff693e">
+      <path d="M0-22Q1-2 16 0Q1 2 0 22Q-1 2-16 0Q-1-2 0-22Z" stroke-width="2.6"/>
+    </g>
+  </defs>
+
+  <!-- Hard shadows, like a two-colour screen print. -->
+  <path d="M64 368 214 271 614 316 460 435Z" fill="#e3dfd4" stroke="none"/>
+  <path d="M64 368 214 271 614 316 460 435Z" fill="url(#dots)" stroke="none" opacity=".38"/>
+  <path d="M87 393 313 413 213 491 12 463Z" fill="url(#dots)" stroke="none" opacity=".45"/>
+
+  <!-- A loose cord running behind the printer. -->
+  <path d="M518 314C659 330 624 444 515 442C484 441 463 425 497 415C544 400 521 491 384 465" stroke-width="10"/>
+  <path d="M518 313C659 329 624 443 515 441C484 440 463 424 497 414C544 399 521 490 384 464" stroke="#fffdf6" stroke-width="3.7"/>
+  <g transform="translate(371 462) rotate(9)">
+    <path fill="#222520" d="M-2-5h25v10H-2z"/>
+    <path fill="#fffef9" d="M-29-8H-6V8h-23z" stroke-width="2.6"/>
+    <path fill="#ff6a39" d="M-11-11H8q8 0 8 8v6q0 8-8 8h-19z"/>
+    <path d="M-22-3h4m-4 6h4" stroke-width="2.8"/>
+  </g>
+
+  <!-- Feet, case and the shaded right panel. -->
+  <path d="M121 342v24l29 4 13-10v-18m252 36v23l34 4 14-11v-21m68-58v22l26-10v-23" fill="#22231f"/>
+  <path d="M105 196Q105 185 116 177L213 109Q221 103 232 105L563 145Q581 147 581 164V300Q581 311 572 317L476 388Q470 394 454 392L121 352Q105 351 105 333Z" fill="#fffdf5"/>
+  <path d="M106 197Q106 181 126 183L454 222Q474 224 474 240V376Q474 394 455 392L122 352Q105 350 105 333Z" fill="#f3f0e6"/>
+  <path d="M455 222Q473 225 473 242V377Q473 387 465 392Q471 392 479 386L573 317Q581 311 581 300V164Q581 155 575 150Z" fill="#b8b9ae" stroke="none"/>
+  <path d="M474 241V375Q474 396 452 392M474 238Q474 224 459 223M469 228L576 152" stroke-width="2"/>
+  <path d="M473 239 580 163V307L473 386Z" fill="url(#dots)" opacity=".38" stroke="none"/>
+  <path d="M105 196Q105 185 116 177L213 109Q221 103 232 105L563 145Q581 147 581 164V300Q581 311 572 317L476 388Q470 394 454 392L121 352Q105 351 105 333Z" stroke-width="4"/>
+  <path d="M105 232 474 276 581 200M105 326 474 370 581 293" stroke-width="2.3"/>
+  <path d="M474 277 581 201V215L474 292Z" fill="#8d8f87" stroke="none" opacity=".65"/>
+  <g transform="matrix(1 -.74 0 1 501 303)">
+    <use href="#vent"/><use href="#vent" x="7"/><use href="#vent" x="14"/><use href="#vent" x="21"/>
+    <use href="#vent" x="28"/><use href="#vent" x="35"/><use href="#vent" x="42"/><use href="#vent" x="49"/>
+  </g>
+  <path d="M161 179 241 121 517 154 438 213Z" fill="#e3e1d7" stroke-width="2.2"/>
+  <path d="M180 172 236 132 500 163 444 203Z" fill="#b6b7aa" stroke-width="2.3"/>
+  <path d="M177 171 214 145 472 177 437 202Z" fill="#f7f5eb" stroke-width="2.2"/>
+  <path d="M205 156 239 132 509 164 476 188Z" fill="#262824" stroke-width="2.5"/>
+
+  <!-- The feed holds a stack of paper, with a folded corner. -->
+  <path d="M235 154 271 33 494 60 477 182Z" fill="#c1c3b8" stroke-width="2.3"/>
+  <path d="M231 152 252 34 478 62 468 180Z" fill="#fffef7" stroke-width="2.4"/>
+  <path d="M239 155 261 14 443 36 485 85 470 182Z" fill="#fffefa" stroke-width="3.4"/>
+  <path d="M443 36 436 77 485 85Z" fill="#dadbd2" stroke-width="2.6"/>
+  <g transform="matrix(1 .12 -.15 1 280 52)" stroke="none">
+    <rect width="63" height="8" rx="2" fill="#222520"/>
+    <path d="M0 32H160M0 48H144M0 64H164M0 80H96" stroke="#b6b7af" stroke-width="5"/>
+  </g>
+  <path d="M228 153 477 183M459 182 469 175 495 177" stroke-width="4"/>
+  <path d="M132 173 151 159M143 175 162 161M154 176 173 162" stroke-width="2.3"/>
+  <path d="M478 209 537 166 557 169 499 212Z" fill="#dddcd0" stroke-width="2"/>
+  <ellipse cx="533" cy="178" rx="7.5" ry="4.5" transform="rotate(-13 533 178)" fill="#50ba90" stroke-width="2"/>
+  <ellipse cx="504" cy="198" rx="9.5" ry="5.4" transform="rotate(-13 504 198)" fill="#ff6336" stroke-width="2"/>
+
+  <!-- Front controls and output slot. -->
+  <g transform="matrix(1 .12 0 1 106 183)">
+    <rect x="23" y="17" width="49" height="16" rx="4" fill="#ff6536" stroke-width="2.4"/>
+    <path d="M33 20v10m8-10v10m8-10v10" stroke-width="2"/>
+    <circle cx="292" cy="25" r="5" fill="#5dc8a2" stroke-width="2.2"/>
+    <rect x="311" y="16" width="33" height="17" rx="8" fill="#ff693e" stroke-width="2.4"/>
+    <path d="M300 75h34m-34 7h34m-34 7h34" stroke-width="2"/>
+    <rect x="26" y="68" width="253" height="88" rx="11" fill="#cacbc1" stroke-width="2.3"/>
+    <rect x="34" y="77" width="237" height="72" rx="7" fill="#2b2d2b" stroke-width="2.2"/>
+    <path d="M34 102H271V143Q271 149 266 149H39Q34 149 34 143Z" fill="#191b19"/>
+    <path d="M50 98H252" stroke="#71716b" stroke-width="2"/>
+    <rect x="0" y="4" width="366" height="160" rx="14" fill="url(#grain)" opacity=".35" stroke="none"/>
+  </g>
+  <path d="M142 322 373 350 320 391 90 363Z" fill="#aaada2"/>
+  <path d="M90 363 320 391 373 350V361L320 403 90 375Z" fill="#dcdcd0" stroke-width="2.4"/>
+
+  <!-- A print of Lake Lucerne echoes the real chooser screenshot. -->
+  <path d="M152 297 373 324Q365 368 311 410Q264 450 269 487L37 459Q32 431 88 384Q142 340 152 297Z" fill="#fffdf6" stroke-width="3.6"/>
+  <g transform="matrix(.95 .115 -.79 .89 158 300)" clip-path="url(#landscape)" stroke="none">
+    <rect width="233" height="160" fill="#b8e3d9"/>
+    <circle cx="171" cy="48" r="22" fill="#ff6635"/>
+    <path d="M9 88 57 47 82 64 111 36 164 78 189 63 232 79V107H7Z" fill="#659b99"/>
+    <path d="M50 93 111 36 162 87Z" fill="#246565"/>
+    <path d="M83 63 111 36 133 56 115 49 111 59 104 51Z" fill="#fffdf6"/>
+    <path d="M12 63 55 68 122 97 222 73V119H9Z" fill="#18494a"/>
+    <path d="M14 93H219V153H14Z" fill="#54b2a5"/>
+    <path d="M26 105H94M159 106H203M167 123H195M75 119H97M109 137H151" stroke="#edf5e7" stroke-width="1.7"/>
+    <path d="M127 94 129 120H110Z" fill="#fffefa"/>
+    <path d="M132 99 133 120H147Z" fill="#ff6837"/>
+    <path d="M106 123H150L143 129H113Z" fill="#173c3b"/>
+    <path d="M13 90 21 104 32 83 41 113 46 103 54 122 61 114 70 135 103 150H10Z" fill="#163d3c"/>
+  </g>
+  <path d="M44 452 265 479" stroke="#d2d2c8" stroke-width="2"/>
+  <path d="M152 297 373 324Q370 339 362 352L138 325Q148 310 152 297Z" fill="url(#dots)" stroke="none" opacity=".27"/>
+
+  <!-- A conversation bubble and a few ink marks. -->
+  <g transform="translate(462 64) rotate(-9)">
+    <path d="M25 6H110Q135 6 135 31V72Q135 97 110 97H65L27 119 32 97H25Q1 97 1 72V31Q1 6 25 6Z" fill="#21231f"/>
+    <path d="M22 0H108Q131 0 131 24V66Q131 90 108 90H61L23 112 28 90H22Q-2 90-2 66V24Q-2 0 22 0Z" fill="#ff693c" stroke-width="3.7"/>
+    <g stroke="none" fill="#20221f"><circle cx="35" cy="45" r="7"/><circle cx="64" cy="45" r="7"/><circle cx="93" cy="45" r="7"/></g>
+  </g>
+  <path d="M587 29 600 15M601 46 620 42M566 22 568 8M78 161 59 147M91 142 79 115M112 133 112 115" stroke-width="4.7"/>
+  <use href="#glint" x="181" y="61"/>
+  <use href="#glint" x="63" y="296"/>
+</svg>

@@ -26,6 +26,50 @@ if [[ $release != "$work/v0.0.0" ]]; then
     scripts/sign-release --native-only "$work/v0.0.0"
 fi
 scripts/repositories "$work" build/test-site
+(
+    cd build/test-site
+    cmp screenshot.png ../../docs/screenshot.png
+    diff -r assets ../../web/assets
+    python3 - "${release##*/v}" "$GPG_FINGERPRINT" <<'PY'
+from html.parser import HTMLParser
+from pathlib import Path
+import os
+import re
+import sys
+from urllib.parse import urljoin, urlsplit
+
+class Page(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.ids = set()
+        self.links = set()
+
+    def handle_starttag(self, tag, attrs):
+        for key, value in attrs:
+            if key == "id":
+                self.ids.add(value)
+            if key in ("href", "src") and value:
+                self.links.add(value)
+
+base = os.getenv("REPOSITORY_URL", "https://alfanick.github.io/gpt-printer").rstrip("/") + "/"
+html = Path("index.html").read_text(encoding="utf-8")
+assert not re.search(r"@[A-Z_]+@", html), "Unexpanded site placeholder"
+for expected in (sys.argv[1], sys.argv[2], base + "setup.sh"):
+    assert expected in html, f"Missing release information: {expected}"
+page = Page()
+page.feed(html)
+for link in page.links:
+    url = urljoin(base, link)
+    if urlsplit(url).netloc != urlsplit(base).netloc:
+        continue
+    assert url.startswith(base), f"Link outside the project site: {link}"
+    local = urlsplit(url[len(base):])
+    path = Path(local.path or "index.html")
+    assert path.is_file() and path.stat().st_size, f"Broken site link: {link}"
+    if path == Path("index.html") and local.fragment:
+        assert local.fragment in page.ids, f"Unknown section: {link}"
+PY
+)
 if [[ $release != "$work/v0.0.0" ]]; then
     test -s build/test-site/apt/pool/gpt-printer_0.0.0-1_all.deb
     test -s build/test-site/rpm/gpt-printer-0.0.0-1.noarch.rpm
