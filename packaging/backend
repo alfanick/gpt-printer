@@ -1,0 +1,8 @@
+#!/usr/bin/python3 -ISB
+# CUPS starts this root-owned 0700 backend with a job-specific environment.
+import sys
+
+sys.path.insert(0, "/usr/share/gpt-printer")
+from gpt_printer.backend import main
+
+sys.exit(main(sys.argv[1:]))

@@ -80,29 +80,30 @@ class SpoolTests(PrivateQueue):
             self.assertFalse(job.pdf.exists())
         self.assertTrue(doc.exists())
 
-    def test_intake_copies_before_detaching(self):
+    def test_stream_can_be_staged_while_chooser_holds_lock(self):
         source = pdf(self.root / "incoming.pdf")
-        with (
-            jobs.queue_lock(),
-            patch("gpt_printer.gui.subprocess.Popen") as popen,
-            patch.dict(os.environ, IPP_JOB_NAME="/tmp/Trip\nnotes.pdf"),
-        ):
-            self.assertEqual(gui.main(["intake", str(source)]), 0)
-            source.unlink()
-            (job,) = list(jobs.jobs())
-            self.assertEqual(job.pdf.name, "Trip notes.pdf")
-            self.assertTrue(job.pdf.is_file())
-            self.assertEqual(
-                popen.call_args.args[0][-3:], ["-m", "gpt_printer", "queue"]
-            )
-            self.assertTrue(popen.call_args.kwargs["start_new_session"])
+        original = source.read_bytes()
+        with jobs.queue_lock(), source.open("rb") as stream:
+            jobs.stage_stream(stream, "/tmp/Trip\nnotes.pdf")
+        source.unlink()
+        (job,) = jobs.jobs()
+        self.assertEqual(job.pdf.name, "Trip notes.pdf")
+        self.assertEqual(job.pdf.read_bytes(), original)
 
-    def test_open_does_not_depend_on_ipp_metadata(self):
+    def test_interrupted_stream_never_publishes_a_partial_job(self):
+        class Interrupted(io.BytesIO):
+            def read(self, size=-1):
+                if self.tell():
+                    raise OSError("Disconnected")
+                return super().read(size)
+
+        with self.assertRaises(OSError):
+            jobs.stage_stream(Interrupted(b"%PDF-" + bytes(4096)), "private")
+        self.assertEqual(list(jobs.spool().iterdir()), [])
+
+    def test_open_keeps_local_filename(self):
         source = pdf(self.root / "local.pdf")
-        with (
-            patch("gpt_printer.gui._queue", return_value=0),
-            patch.dict(os.environ, IPP_JOB_NAME="elsewhere"),
-        ):
+        with patch("gpt_printer.gui._queue", return_value=0):
             self.assertEqual(gui.main(["open", str(source)]), 0)
         self.assertEqual(next(jobs.jobs()).pdf.name, source.name)
 

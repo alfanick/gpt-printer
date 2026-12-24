@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for changes to ChatGPT Desktop
+
+[Path]
+PathChanged=/usr/share/applications/chatgpt.desktop
+PathChanged=/usr/bin/chatgpt
+
+[Install]
+WantedBy=multi-user.target

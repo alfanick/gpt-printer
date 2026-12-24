@@ -11,6 +11,7 @@ SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
 bash packaging/install "$work/deb"
 mkdir "$work/deb/DEBIAN"
 sed "s/@VERSION@/$version/g" packaging/control > "$work/deb/DEBIAN/control"
+install -m755 packaging/postinst packaging/prerm packaging/postrm "$work/deb/DEBIAN/"
 install -Dm644 LICENSE "$work/deb/usr/share/doc/gpt-printer/copyright"
 dpkg-deb --root-owner-group --build "$work/deb" "$out/gpt-printer_${version}-1_all.deb"
 

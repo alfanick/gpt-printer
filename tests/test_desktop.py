@@ -149,9 +149,9 @@ class OfflineComposer(unittest.TestCase):
             ]
         )
         self.addCleanup(self.shutdown)
-        target = self.pipe.call("Target.createTarget", {"url": "about:blank"})[
-            "targetId"
-        ]
+        target = self.pipe.call(
+            "Target.createTarget", {"url": "about:blank"}, timeout=30
+        )["targetId"]
         self.pipe.target = target
         self.pipe.session = self.pipe.call(
             "Target.attachToTarget", {"targetId": target, "flatten": True}

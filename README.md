@@ -18,15 +18,9 @@ Install the [ChatGPT desktop app](https://learn.chatgpt.com/docs/linux/linux-app
 curl -fsSL https://alfanick.github.io/gpt-printer/setup.sh | bash
 ```
 
-The [script](setup.sh) verifies the installer against the signed release. Setup checks your system and asks before adding the project's APT or DNF repository and installing packages. Your package manager handles updates.
+The [script](setup.sh) checks your system and asks before adding the signed APT or DNF repository and installing packages. Installation starts CUPS, adds the **ChatGPT** printer and integrates with the usual **ChatGPT** menu entry. Your package manager handles updates.
 
-Once installed, quit ChatGPT and open **GPT Printer** from your applications menu. This launches ChatGPT with print support. Finish registration in your terminal.
-
-```sh
-gpt-printer setup
-```
-
-Use **GPT Printer** to launch ChatGPT whenever you want to print to it. The original launcher stays in place.
+If ChatGPT was already running, quit it once and reopen **ChatGPT** from your applications menu. That’s it.
 
 [Manual APT and DNF setup](docs/repositories.md) · [Arch Linux](docs/repositories.md#arch-linux) · [Requirements and removal](docs/install.md)
 
@@ -47,17 +41,19 @@ The packages target Ubuntu 24.04 and 26.04 LTS, Mint 22 and 27, Debian 13, Fedor
 
 The chooser stages documents in your private login-session directory. **Attach** can upload files to ChatGPT immediately, even before you send the message. **Cancel** discards a pending job. CUPS and ChatGPT manage their own copies separately.
 
-Keep local drafts' files until you finish sending them. Run `gpt-printer clean` to delete staged files or let them expire at logout. The receiver is restricted to loopback. Other processes on the machine can submit print jobs, so check the preview before continuing.
+Keep local drafts' files until you finish sending them. Run `gpt-printer clean` to delete staged files or let them expire at logout. The printer is local and unshared. Other processes on your machine can submit jobs, so always check the preview before continuing.
 
 ## Troubleshooting
 
 Run `gpt-printer doctor` to check dependencies, the printer and the desktop connection. If a handoff fails, open the sidebar, check your draft and refresh the chooser. Run `gpt-printer queue` to reopen pending jobs. The app never automatically retries a submission.
 
-To remove the printer, run `gpt-printer uninstall` before [removing the package](docs/repositories.md#removal).
+[Remove the package](docs/repositories.md#removal) to remove the printer and its menu integration. Other printers and the official ChatGPT installation stay in place.
 
 ## How it works
 
-CUPS forwards the printed pages to a local IPP receiver. A Python and GTK 4 chooser uses Poppler to render previews. The launcher controls the visible ChatGPT composer through an inherited Chromium automation pipe. It opens no remote debugging port. Local thread search uses the Codex app server.
+A local CUPS backend hands the PDF to your desktop session. A GTK 4 chooser uses Poppler to render previews. The standard ChatGPT menu entry starts OpenAI’s app through a background helper. It uses a private Chromium pipe to control the visible composer. No extra network listener is needed. Local thread search uses the Codex app server.
+
+When ChatGPT updates its menu entry, the package refreshes its local copy. OpenAI’s files stay untouched. If the new entry is incompatible, the menu falls back to launching ChatGPT without print support.
 
 This is an independent [MIT-licensed](LICENSE) project, unaffiliated with OpenAI. The desktop controls can change between app versions. If the destination or attachments cannot be verified, the app stops the handoff.
 

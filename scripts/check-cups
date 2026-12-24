@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# For an isolated Debian CI container after scripts/check-install only.
+set -euo pipefail
+[[ -d /repo && -d /dist && ( -e /.dockerenv || -e /run/.containerenv ) &&
+    ! -d /run/systemd/system && $EUID == 0 ]] || exit 2
+export LC_ALL=C CUPS_SERVER=/run/cups/cups.sock
+cupstestppd /usr/share/gpt-printer/ChatGPT.ppd
+if ! lpstat -r | grep -Fxq 'scheduler is running'; then
+    mkdir -p /run/cups
+    /usr/sbin/cupsd -f &
+    scheduler=$!
+    trap 'kill "$scheduler" 2>/dev/null || true' EXIT
+    for _ in {1..50}; do
+        if [[ -S $CUPS_SERVER ]] && lpstat -r | grep -Fxq 'scheduler is running'; then break; fi
+        sleep 0.1
+    done
+fi
+gpt-printer configure-system
+lpstat -v ChatGPT | grep -Fx 'device for ChatGPT: gpt-printer:/'
+
+# Only the test account owns this mock login directory. There is no user
+# systemd manager or display here. The pending PDF must survive that failure.
+useradd --create-home --uid 11234 --user-group print-test
+runtime=/run/user/11234
+install -d -o print-test -g print-test -m 0700 "$runtime"
+/usr/bin/python3 -I - <<'PY'
+import cairo
+with cairo.PDFSurface("/tmp/pages.pdf", 595, 842) as doc:
+    ctx = cairo.Context(doc)
+    for number in range(1, 4):
+        ctx.move_to(40, 200)
+        ctx.show_text(f"Print page {number}")
+        ctx.show_page()
+PY
+runuser -u print-test -- lp -d ChatGPT -t 'Test print' -o page-ranges=2 /tmp/pages.pdf
+for _ in {1..100}; do
+    if lpstat -W completed -l -o ChatGPT | grep -q 'Could not open print dialog'; then break; fi
+    sleep .1
+done
+lpstat -W completed -l -o ChatGPT | grep 'Could not open print dialog'
+lpstat -p ChatGPT | grep 'enabled'
+files=("$runtime"/gpt-printer/jobs/*/*.pdf)
+[[ ${#files[@]} == 1 && ${files[0]##*/} == 'Test print.pdf' ]]
+pdf=${files[0]}
+[[ -f ${pdf%/*}/.pending && $(stat -c '%u:%g:%a' "$pdf") == '11234:11234:600' ]]
+[[ $(stat -c '%u:%a' "${pdf%/*}") == '11234:700' ]]
+pdfinfo "$pdf" | grep -E '^Pages:[[:space:]]+1$'
+pdftotext "$pdf" - | grep -Fx 'Print page 2'
+echo 'CUPS delivered the requested page to the private user queue.'

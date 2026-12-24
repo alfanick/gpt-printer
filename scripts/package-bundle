@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Publish the exact GitHub Release as a pullable OCI artifact, not a runnable image.
+set -euo pipefail
+tag="v$(scripts/version)"
+repo=${GITHUB_REPOSITORY:?}
+ref="ghcr.io/${repo,,}:$tag"
+pin=$(sed -n 's/^    readonly fingerprint=//p' setup.sh)
+[[ $pin =~ ^[0-9A-F]{40}$ ]]
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+gh release download "$tag" --dir "$work/bundle"
+cd "$work/bundle"
+export GNUPGHOME="$work"
+key=$(gpg --batch --with-colons --show-keys signing-key.asc | awk -F: '$1=="pub"{p=1;next} $1=="fpr" && p{print $10;p=0}')
+[[ $key == "$pin" ]]
+gpg --batch --dearmor -o "$work/key.gpg" signing-key.asc
+gpgv --keyring "$work/key.gpg" SHA256SUMS.asc SHA256SUMS
+sha256sum --check --strict SHA256SUMS
+printf '%s' "$GH_TOKEN" | oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+version=${tag#v}
+oras push "$ref" \
+    --artifact-type application/vnd.gpt-printer.release.v1 \
+    --annotation "org.opencontainers.image.source=https://github.com/$repo" \
+    --annotation "org.opencontainers.image.description=Signed GPT Printer Linux packages and release files" \
+    --annotation "org.opencontainers.image.version=$tag" \
+    --annotation "org.opencontainers.image.licenses=MIT" \
+    --annotation "org.opencontainers.image.revision=$GITHUB_SHA" \
+    "gpt-printer_${version}-1_all.deb:application/vnd.debian.binary-package" \
+    "gpt-printer-$version-1.noarch.rpm:application/x-rpm" \
+    "gpt-printer-$version.tar.gz:application/gzip" ./*.asc \
+    PKGBUILD setup.sh gpt-printer-setup.py SHA256SUMS
+oras pull "$ref" -o "$work/verify"
+diff -r . "$work/verify"

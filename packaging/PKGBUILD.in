@@ -5,11 +5,16 @@ pkgdesc='Print documents to ChatGPT Desktop'
 arch=('any')
 url='https://github.com/alfanick/gpt-printer'
 license=('MIT')
-depends=('systemd' 'sudo' 'python>=3.11' 'python-gobject' 'python-cairo' 'gdk-pixbuf2' 'gtk4' 'at-spi2-core' 'cups' 'cups-filters' 'poppler')
+depends=('systemd' 'python>=3.11' 'python-gobject' 'python-cairo' 'gdk-pixbuf2' 'gtk4' 'at-spi2-core' 'cups' 'cups-filters' 'poppler')
 source=("$url/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
 sha256sums=('@SHA256@')
 
 package() {
     cd "$pkgname-$pkgver"
     bash packaging/install "$pkgdir"
+    # The scriptlet lives in the verified source archive. makepkg expects its
+    # path relative to the PKGBUILD even when BUILDDIR points elsewhere.
+    local _scriptlet
+    _scriptlet=$(realpath --relative-to="$startdir" packaging/gpt-printer.install)
+    install=$_scriptlet
 }

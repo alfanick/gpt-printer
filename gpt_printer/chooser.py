@@ -364,7 +364,7 @@ class Chooser(Gtk.ApplicationWindow):
                 or (
                     ""
                     if ready
-                    else "Quit ChatGPT, run gpt-printer launch and refresh the connection."
+                    else "Open ChatGPT from the applications menu and refresh."
                 )
             )
             if selected == 4:

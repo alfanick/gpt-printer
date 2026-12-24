@@ -98,12 +98,8 @@
             <code>curl -fsSL @REPOSITORY_URL@/setup.sh | bash</code>
           </div>
           <p class="resources"><a href="setup.sh">Inspect installer</a> · <a href="https://github.com/alfanick/gpt-printer/blob/main/docs/repositories.md">Manual install</a> · <a href="https://github.com/alfanick/gpt-printer/blob/main/docs/repositories.md#arch-linux">Arch Linux</a></p>
-          <h3>Connect your printer</h3>
-          <p>Quit ChatGPT, then open <strong>GPT Printer</strong> from your applications menu. Finish setup in the terminal.</p>
-          <div class="terminal">
-            <code>gpt-printer setup</code>
-          </div>
-          <p>Use the GPT Printer launcher whenever you want to print to ChatGPT.</p>
+          <h3>Open ChatGPT as usual</h3>
+          <p>Installation starts CUPS and adds the <strong>ChatGPT</strong> printer. If ChatGPT is already open, quit it once and reopen <strong>ChatGPT</strong> from your applications menu.</p>
         </div>
       </div>
     </section>
@@ -126,8 +122,8 @@
           <p>Keep files until you finish any local drafts. Run <code>gpt-printer clean</code> to remove staged files. Other local processes can submit print jobs, so always check the preview.</p>
         </details>
         <details>
-          <summary>Why does ChatGPT need a separate launcher?</summary>
-          <p>GPT Printer starts ChatGPT with a private automation pipe so it can attach files in the visible composer. It opens no remote debugging port. The original launcher stays installed.</p>
+          <summary>What happens when ChatGPT updates?</summary>
+          <p>Your usual ChatGPT icon opens the official app through a background helper. It uses a private pipe to attach files. When ChatGPT updates its menu entry, the helper refreshes its local copy. If the new entry is incompatible, ChatGPT still opens and print integration pauses.</p>
           <p>If the app cannot verify a destination or attachment, the handoff stops. Run <code>gpt-printer doctor</code> to check the connection.</p>
         </details>
         <details id="packages">
@@ -138,7 +134,7 @@
         </details>
         <details>
           <summary>How do I remove the printer?</summary>
-          <p>Run <code>gpt-printer uninstall</code> as the desktop user who set it up. This removes the managed queue and receiver. Then <a href="https://github.com/alfanick/gpt-printer/blob/main/docs/repositories.md#removal">remove the package and repository</a> using your package manager.</p>
+          <p><a href="https://github.com/alfanick/gpt-printer/blob/main/docs/repositories.md#removal">Remove the package</a> with your package manager. This removes the managed printer and menu integration. ChatGPT and CUPS stay installed.</p>
         </details>
       </div>
     </section>

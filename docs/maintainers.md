@@ -38,17 +38,14 @@ can release a build. The initial push of a new project skips publication.
    all signing subkeys under the same primary fingerprint. Changing the primary
    requires a planned client key transition and retaining verification keys
    for old manifests.
-4. After the first commit passes CI on `main`, push its matching release tag.
-
-   ```sh
-   tag="v$(scripts/version)"
-   git tag -a "$tag" -m "GPT Printer $tag"
-   git push origin "refs/tags/$tag"
-   ```
+4. For an initial release, run **publish** on the tested commit on `main`.
+   The workflow creates a signed tag. It publishes the release only after
+   uploading all assets to a draft. Enable immutable releases before publishing
+   to protect the published tag and files. This setting affects future releases.
 
    The release assets include `setup.sh`, a pinned Python installer,
    `.deb`, `.rpm`, Arch `PKGBUILD`, source archive, public key, checksums
-   and a detached signature. Verify that the first [Pages deployment](https://alfanick.github.io/gpt-printer/)
+   and detached signatures for the checksum manifest, DEB and RPM. Verify that the first [Pages deployment](https://alfanick.github.io/gpt-printer/)
    serves the fingerprint you recorded. Test the [install commands](repositories.md)
    from a clean machine before announcing a release.
 
@@ -62,11 +59,21 @@ Bump `__version__` in `gpt_printer/__init__.py` to a stable `X.Y.Z`. Add
 `docs/releases/vX.Y.Z.md` for curated notes or let GitHub generate them.
 On `main`, the workflow signs and attests the tested packages, uploads
 them to a draft and publishes the matching `vX.Y.Z` tag with the release.
-A direct tag push runs the same checks. Pick one trigger per release.
+A direct tag push runs the same checks and keeps the existing tag, so sign
+it before pushing. Pick one trigger per release.
 The tag must match the Python, DEB, RPM and Arch versions. To fix a
 published build, increase the version.
 
-The following repository job downloads signed manifests and package assets
+The **registry** job verifies the signed release, publishes all release files
+as an OCI artifact in GitHub Packages and compares a fresh download byte
+for byte. The job uses only the workflow token with package write access.
+It has no access to the private signing key. After the first push, review
+the [package visibility](https://github.com/users/alfanick/packages/container/gpt-printer/settings).
+For a public copy, select **Public**. Once available, download it with
+`oras pull ghcr.io/alfanick/gpt-printer:v0.2.0`. The immutable GitHub Release
+is the source of record. Check the signatures after downloading from a mirror.
+
+The **repositories** job downloads signed manifests and package assets
 for every stable version from GitHub Releases. It verifies each package before
 rebuilding a complete Pages artifact. The newest verified release supplies
 the public `setup.sh`. APT gets a flat archive with signed

@@ -1,0 +1,7 @@
+[Unit]
+Description=Review a ChatGPT print job
+
+[Service]
+Type=exec
+UMask=0077
+ExecStart=/usr/bin/gpt-printer queue

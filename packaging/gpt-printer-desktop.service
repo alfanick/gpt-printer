@@ -1,0 +1,6 @@
+[Unit]
+Description=Update ChatGPT print integration
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/gpt-printer sync-desktop

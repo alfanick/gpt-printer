@@ -3,6 +3,21 @@ set -euo pipefail
 # shellcheck source=scripts/signing.sh
 source scripts/signing.sh
 prepare_key "${1:-}"
+if [[ ${1:-} == --release ]]; then
+    tag=v$(scripts/version)
+    if git show-ref --verify --quiet "refs/tags/$tag"; then
+        [[ $(git rev-parse "refs/tags/$tag^{commit}") == "$(git rev-parse HEAD)" ]]
+    else
+        cat > "$GNUPGHOME/sign-tag" <<'GPG'
+#!/bin/sh
+exec gpg --batch --pinentry-mode loopback --passphrase-file "$GNUPGHOME/passphrase" "$@"
+GPG
+        chmod 700 "$GNUPGHOME/sign-tag"
+        git -c user.name='GPT Printer release signing' -c user.email=alfanick@users.noreply.github.com \
+            -c gpg.program="$GNUPGHOME/sign-tag" tag -s -u "$GPG_FINGERPRINT" -m "GPT Printer $tag" "$tag"
+        git verify-tag "$tag"
+    fi
+fi
 cd "${2:-dist}"
 grep -q '@GPG_FINGERPRINT@' gpt-printer-setup.py
 sed -i "s/@GPG_FINGERPRINT@/$GPG_FINGERPRINT/g" gpt-printer-setup.py
@@ -14,6 +29,11 @@ rpmsign --define "__gpg /usr/bin/gpg" --define "_gpg_name $GPG_FINGERPRINT" \
 rpmkeys --dbpath "$GNUPGHOME/rpmdb" --import signing-key.asc
 rpmkeys --dbpath "$GNUPGHOME/rpmdb" --checksig ./*.rpm
 assets=(gpt-printer_*.deb gpt-printer-*.rpm gpt-printer-setup.py signing-key.asc)
+for pkg in gpt-printer_*.deb gpt-printer-*.rpm; do
+    sign --armor --detach-sign "$pkg"
+    verify "$pkg.asc" "$pkg"
+    assets+=("$pkg.asc")
+done
 if [[ ${1:-} != --native-only ]]; then
     if [[ ${1:-} == --test ]]; then
         sed -i "s/^    readonly fingerprint=.*/    readonly fingerprint=$GPG_FINGERPRINT/" setup.sh

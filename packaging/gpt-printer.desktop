@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=GPT Printer
-Comment=Launch ChatGPT Desktop with print support
-Exec=gpt-printer launch
-Icon=printer
-Terminal=false
-Categories=Office;
-StartupNotify=true

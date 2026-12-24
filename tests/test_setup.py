@@ -60,7 +60,7 @@ class Setup(unittest.TestCase):
                 self.assertEqual(
                     helper.manager({"ID": distro, "VERSION_ID": version}), pm
                 )
-        self.assertIn("cups-printerapp", helper.PACKAGES["dnf"])
+        self.assertIn("libglvnd-gles", helper.PACKAGES["dnf"])
 
     def test_preflight_dependencies_match_packages(self):
         def values(filename, label):
@@ -77,9 +77,7 @@ class Setup(unittest.TestCase):
         for manager, packages in deps.items():
             # The setup preflight checks for systemd and sudo by command.
             names = {item.split()[0].split(">")[0] for item in packages}
-            self.assertSetEqual(
-                names, {"systemd", "sudo", *helper.PACKAGES[manager].split()}
-            )
+            self.assertSetEqual(names, {"systemd", *helper.PACKAGES[manager].split()})
 
     def test_private_spool_preflight_is_read_only(self):
         with patch.dict(os.environ, XDG_RUNTIME_DIR=str(self.home)):
@@ -98,13 +96,12 @@ class Setup(unittest.TestCase):
             patch.object(
                 helper.platform, "freedesktop_os_release", return_value={"ID": "arch"}
             ),
-            patch.object(helper, "port_free", return_value=False),
             patch.object(sys, "argv", ["gpt-printer", "doctor", "--json"]),
             redirect_stdout(stream),
         ):
             self.assertEqual(helper.main(), 1)
         checks = json.loads(stream.getvalue())["checks"]
-        for key in ("listener", "chatgpt", "repository"):
+        for key in ("chatgpt", "repository"):
             self.assertEqual(checks[key]["status"], "blocked")
         self.assertIn(call("pacman", "-Q", "chatgpt-bin"), self.run.call_args_list)
         self.execute.assert_not_called()
@@ -178,56 +175,9 @@ class Setup(unittest.TestCase):
         ]
         self.assertEqual(helper.queue_state(), "absent")
         self.assertEqual(helper.queue_state(), "conflict")
-        self.assertEqual(helper.queue_state(), "conflict")
+        self.assertEqual(helper.queue_state(), "absent")
         self.assertEqual(helper.queue_state(), "conflict")
         self.assertEqual(helper.queue_state(), "owned")
-
-    def test_failed_desktop_probe_rolls_back_disabled_cups_and_user_unit(self):
-        self.run.return_value = result(code=1)
-        with (
-            patch.object(helper, "queue_state", return_value="absent"),
-            patch.object(helper, "user_active", side_effect=[False, True]),
-            patch.object(helper, "ipp_ready", return_value=True),
-            patch.object(helper, "automation_ready", return_value=False),
-            self.assertRaisesRegex(helper.SetupError, "ChatGPT integration"),
-        ):
-            helper.activate()
-        self.execute.assert_any_call("sudo", "systemctl", "stop", "cups.service")
-        self.execute.assert_any_call("sudo", "systemctl", "disable", "cups.socket")
-        self.execute.assert_any_call("systemctl", "--user", "disable", helper.UNIT)
-        self.assertFalse(
-            any("lpadmin" in item.args for item in self.execute.call_args_list)
-        )
-        self.assertFalse(any(path.exists() for path in helper.files()))
-
-    def test_owned_printer_not_reinstalled_and_only_added_after_probes(self):
-        events = []
-        self.execute.side_effect = lambda *args: events.append(args)
-        with (
-            patch.object(
-                helper,
-                "queue_state",
-                side_effect=["absent", "absent", "owned", "owned"],
-            ),
-            patch.object(
-                helper, "ipp_ready", side_effect=lambda: events.append("ipp") or True
-            ),
-            patch.object(
-                helper,
-                "automation_ready",
-                side_effect=lambda: events.append("desktop") or True,
-            ),
-        ):
-            helper.activate()
-            helper.activate()
-        updates = [event for event in events if "lpadmin" in event]
-        self.assertEqual(len(updates), 1)
-        update = updates[0]
-        self.assertLess(events.index("ipp"), events.index(update))
-        self.assertLess(events.index("desktop"), events.index(update))
-        self.assertIn("printer-is-shared=false", update)
-        self.assertIn("allow:" + helper.pwd.getpwuid(os.getuid()).pw_name, update)
-        self.assertNotIn("-d", update)
 
     def test_foreign_unit_and_symlink_are_preserved(self):
         path = self.home / "unrelated"
@@ -240,21 +190,109 @@ class Setup(unittest.TestCase):
         self.assertEqual(path.read_text(), "unrelated")
         self.assertTrue(link.is_symlink())
 
-    def test_uninstall_ignores_foreign_queue_and_is_repeatable(self):
-        for path, (contents, _) in helper.files().items():
-            path.parent.mkdir(exist_ok=True, parents=True)
-            path.write_text(contents)
-        with (
-            patch.object(helper.os, "getuid", return_value=123),
-            patch.object(helper, "queue_state", return_value="conflict"),
-            patch.object(helper, "confirm", return_value=True),
-        ):
-            helper.uninstall()
-            helper.uninstall()
-        self.assertEqual(
-            self.execute.call_args_list,
-            [
-                call("systemctl", "--user", "disable", "--now", helper.UNIT),
-                call("systemctl", "--user", "daemon-reload"),
-            ],
+    def test_only_migrate_exact_legacy_queue(self):
+        for who, expected in (("1000", "legacy"), ("other", "conflict")):
+            self.run.side_effect = [
+                result(f"device for ChatGPT: {helper.LEGACY_URI}"),
+                result(f"  Location: GPT Printer local uid {who}"),
+            ]
+            self.assertEqual(helper.queue_state(), expected)
+
+    def test_configure_enabled_local_printer_without_changing_default(self):
+        for previous in ("absent", "legacy"):
+            self.execute.reset_mock()
+            with patch.object(
+                helper, "queue_state", side_effect=[previous, "owned", "owned"]
+            ):
+                helper.configure_queue()
+                helper.configure_queue()
+            self.execute.assert_called_once()
+            args = self.execute.call_args.args
+            self.assertEqual(
+                args[:10],
+                (
+                    "lpadmin",
+                    "-h",
+                    "localhost",
+                    "-p",
+                    "ChatGPT",
+                    "-E",
+                    "-v",
+                    helper.URI,
+                    "-P",
+                    helper.PPD,
+                ),
+            )
+            self.assertIn("printer-is-shared=false", args)
+            self.assertIn("allow:all", args)
+            self.assertNotIn("-d", args)
+
+    def test_foreign_queue_never_modified(self):
+        with patch.object(helper, "queue_state", return_value="conflict"):
+            with self.assertRaises(helper.SetupError):
+                helper.configure_queue()
+            helper.configure_queue(remove=True)
+        self.execute.assert_not_called()
+
+    def test_remove_managed_queue_once(self):
+        with patch.object(helper, "queue_state", side_effect=["owned", "absent"]):
+            helper.configure_queue(remove=True)
+            helper.configure_queue(remove=True)
+        self.execute.assert_called_once_with(
+            "lpadmin", "-h", "localhost", "-x", "ChatGPT"
         )
+
+    def test_installer_upgrades_01_without_requiring_live_chatgpt(self):
+        with (
+            patch.object(
+                helper.platform,
+                "freedesktop_os_release",
+                return_value={"ID": "debian", "VERSION_ID": "13"},
+            ),
+            patch.object(helper, "present", return_value=True),
+            patch.object(helper, "FINGERPRINT", "A" * 40),
+            patch.object(helper, "CLI", Path(sys.executable)),
+            patch.object(helper, "scheduler_active", return_value=False),
+        ):
+            self.run.return_value = result("gpt-printer 0.1.0")
+            _, missing, checks = helper.preflight()
+        self.assertEqual(missing, ["gpt-printer"])
+        for key in ("cups", "repository", "automation", "queue"):
+            self.assertEqual(checks[key]["status"], "pending")
+        self.execute.assert_not_called()
+
+    def test_single_setup_checks_package_hooks_before_reporting_success(self):
+        pending = {"status": "pending", "detail": "Missing"}
+        checks = dict.fromkeys(("queue", "menu", "cups"), pending)
+        for missing, confirmation in ((["gpt-printer"], True), ([], True), ([], False)):
+            with (
+                patch.object(
+                    helper, "preflight", return_value=("apt", missing, checks)
+                ),
+                patch.object(helper, "install_packages") as install,
+                patch.object(helper, "confirm", return_value=confirmation),
+                patch.object(helper, "MAINTAIN", Path(sys.executable)),
+                patch.object(helper, "scheduler_active", return_value=True),
+                patch.object(helper, "queue_state", return_value="owned"),
+                patch.object(helper, "menu_installed", return_value=True),
+                patch.object(sys, "argv", ["setup.py"]),
+            ):
+                self.execute.reset_mock()
+                self.assertEqual(helper.main(), 0 if confirmation else 1)
+                if missing:
+                    install.assert_called_once_with("apt", missing)
+                    self.execute.assert_called_once_with("sudo", "-v")
+                elif confirmation:
+                    self.execute.assert_called_once_with(
+                        "sudo", helper.MAINTAIN, "configure"
+                    )
+                else:
+                    self.execute.assert_not_called()
+
+    def test_policy_denied_cups_start_is_not_success(self):
+        with (
+            patch.object(helper, "MAINTAIN", Path(sys.executable)),
+            patch.object(helper, "scheduler_active", return_value=False),
+            self.assertRaisesRegex(helper.SetupError, "registration is incomplete"),
+        ):
+            helper.check_integration()

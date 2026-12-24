@@ -64,7 +64,7 @@ class Desktop:
         if uri:
             try:
                 subprocess.run(
-                    ["chatgpt", uri],
+                    ["/usr/bin/chatgpt", uri],
                     stdin=-3,
                     stdout=-3,
                     stderr=-3,

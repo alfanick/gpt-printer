@@ -1,23 +1,9 @@
 """Print intake runs independently of the desktop and returns after spooling."""
 
-import os
 from pathlib import Path
-import subprocess
 import sys
 
 from . import jobs
-
-
-def _start_queue():
-    # Resolve the package in the source tree and installed lib directory alike.
-    subprocess.Popen(
-        [sys.executable, "-Es", "-m", "gpt_printer", "queue"],
-        cwd=Path(__file__).resolve().parent.parent,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
 
 
 def _queue() -> int:
@@ -37,15 +23,11 @@ def main(args: list[str]) -> int:
             case ["open", source]:
                 jobs.stage(Path(source), images=True)
                 return _queue()
-            case ["intake", source]:
-                jobs.stage(Path(source), os.environ.get("IPP_JOB_NAME", ""))
-                _start_queue()
-                return 0
             case ["queue"]:
                 return _queue()
             case _:
                 print(
-                    "Usage: gpt-printer {open FILE | intake FILE | queue | clean [--yes]}",
+                    "Usage: gpt-printer {open FILE | queue | clean [--yes]}",
                     file=sys.stderr,
                 )
                 return 2

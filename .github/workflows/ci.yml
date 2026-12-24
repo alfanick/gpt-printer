@@ -29,7 +29,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y python3-gi python3-gi-cairo python3-cairo gir1.2-gdkpixbuf-2.0 gir1.2-gtk-4.0 gir1.2-atspi-2.0 \
-            python3-coverage python3-pil poppler-utils cups-ipp-utils desktop-file-utils xvfb xauth shellcheck
+            python3-coverage python3-pil poppler-utils cups-client xvfb xauth shellcheck
           pipx install ruff==0.15.2
           pipx install mypy==1.18.2
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
@@ -38,8 +38,8 @@ jobs:
           ruff check .
           ruff format --check .
           mypy --ignore-missing-imports --follow-imports=skip gpt_printer
-          shellcheck -x setup.sh scripts/* packaging/install packaging/gpt-printer
-          desktop-file-validate packaging/gpt-printer.desktop
+          shellcheck -x setup.sh scripts/* packaging/{install,gpt-printer,gpt-printer.install,maintain,postinst,prerm,postrm}
+          cupstestppd packaging/ChatGPT.ppd
           "$(go env GOPATH)/bin/actionlint"
           git diff --check
       - name: Test without a ChatGPT account
@@ -116,7 +116,10 @@ jobs:
       - name: Install using the native package manager
         run: |
           docker run --rm -v "$PWD/site:/repo:ro" -v "$PWD/dist:/dist:ro" \
-            -v "$PWD/scripts/check-install:/check-install:ro" "${{ matrix.image }}" bash /check-install
+            -v "$PWD/scripts/check-install:/check-install:ro" \
+            -v "$PWD/scripts/check-cups:/check-cups:ro" "${{ matrix.image }}" \
+            bash -ec 'bash /check-install; if [ "$1" = debian:13 ]; then bash /check-cups; fi' \
+            bash "${{ matrix.image }}"
 
   plan:
     needs: [quality, codeql, install]
@@ -153,18 +156,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: packages
           path: dist/
       - run: sudo apt-get update && sudo apt-get install -y rpm gnupg
-      - name: Sign RPM and checksum manifest
+      - name: Sign release tag, packages and checksum manifest
         env:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
           GPG_FINGERPRINT: ${{ vars.GPG_FINGERPRINT }}
-        run: scripts/sign-release
+        run: scripts/sign-release --release
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-checksums: dist/SHA256SUMS
@@ -173,6 +177,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/publish-release
+
+  registry:
+    needs: release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
+        with:
+          version: 1.5.0
+      - name: Publish and pull back the signed package bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/package-bundle
 
   repositories:
     needs: [plan, release]

@@ -1,5 +1,6 @@
 """One launcher owns the CDP pipe. Other processes may request staged jobs only."""
 
+from contextlib import ExitStack
 import fcntl
 import json
 import os
@@ -12,11 +13,12 @@ from typing import Any
 
 from .desktop import Desktop, UNCERTAIN
 from .jobs import spool
+from .menu import BINARY
 from .pipe import Pipe
 from .threads import threads as threads
 
 LIMIT = 256 * 1024
-OFFLINE = "Quit ChatGPT, start it with gpt-printer launch, then refresh the connection."
+OFFLINE = "Open ChatGPT from the applications menu and refresh. If it was already running at installation, quit and reopen it once."
 _snapshot: dict[str, Any] = {}
 
 
@@ -182,29 +184,37 @@ def _fallback_check() -> str:
     return "Linux accessibility did not expose a usable composer."
 
 
-def launch() -> int:
-    spool()
-    path = _socket_path()
-    with (
-        path.with_suffix(".lock").open("a") as lock,
-        socket.socket(socket.AF_UNIX) as listener,
-    ):
+def start_chatgpt(urls: list[str]) -> int:
+    if any(url.startswith("-") for url in urls):
+        raise RuntimeError(
+            "Only links and filenames can be opened via the desktop entry."
+        )
+    command = [str(BINARY), *urls]
+    with ExitStack() as stack:
         try:
+            spool()
+            path = _socket_path()
+            lock = stack.enter_context(path.with_suffix(".lock").open("a"))
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise RuntimeError("The ChatGPT launcher is already running.") from None
-        if path.exists():
-            if not stat.S_ISSOCK(path.lstat().st_mode):
-                raise RuntimeError("Unexpected file in the launcher directory.")
-            path.unlink()
-        listener.bind(str(path))
-        path.chmod(0o600)
-        listener.listen(5)
-        listener.settimeout(0.5)
-        pipe = Pipe(["chatgpt"])
+            if path.exists():
+                if not stat.S_ISSOCK(path.lstat().st_mode):
+                    raise RuntimeError("Unexpected file in the desktop directory.")
+                path.unlink()
+            listener = stack.enter_context(socket.socket(socket.AF_UNIX))
+            listener.bind(str(path))
+            stack.callback(path.unlink, missing_ok=True)
+            path.chmod(0o600)
+            listener.listen(5)
+            listener.settimeout(0.5)
+            pipe = Pipe(command)
+        except (RuntimeError, OSError):
+            # A second activation goes to the vendor binary. If local setup
+            # fails before spawn, still launch ChatGPT without printing support.
+            stack.close()
+            os.execv(command[0], command)
         try:
             try:
-                pipe.call("Browser.getVersion")
+                pipe.call("Browser.getVersion", timeout=30)
             except (OSError, RuntimeError):
                 raise RuntimeError(OFFLINE + " " + _fallback_check()) from None
             desktop = Desktop(pipe)
@@ -223,5 +233,4 @@ def launch() -> int:
             print("Launcher stopped.", file=sys.stderr)
         finally:
             pipe.close()
-            path.unlink(missing_ok=True)
     return 0

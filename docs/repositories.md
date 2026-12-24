@@ -1,10 +1,14 @@
 # Installing from the package repositories
 
-The [setup helper](install.md) adds the appropriate repository for you. To manage
-it yourself, use the instructions below.
-The [package site](https://alfanick.github.io/gpt-printer/) is generated from
-stable GitHub releases. APT and DNF handle future updates.
-After installing, [connect ChatGPT and register the printer](install.md#connect-chatgpt-and-register-the-printer).
+The [installer](install.md) configures APT or DNF automatically. To manage
+the [signed repositories](https://alfanick.github.io/gpt-printer/) yourself,
+verify the key and follow the instructions for your distribution. Install
+the [native ChatGPT app](https://learn.chatgpt.com/docs/linux/linux-app) first.
+
+Installing or upgrading the package starts CUPS and registers the printer.
+If ChatGPT was running, quit it once and reopen **ChatGPT** from the
+applications menu. You can then [print a test page](install.md#print-your-first-page).
+APT and DNF handle updates through their normal upgrade commands.
 
 ## Verify the signing key
 
@@ -69,16 +73,49 @@ makepkg -si
 
 For Arch updates repeat the build in a fresh directory.
 
+## Direct package downloads
+
+For a one-time install, download the DEB or RPM and its matching `.deb.asc`
+or `.rpm.asc` from the [same release](https://github.com/alfanick/gpt-printer/releases/latest).
+Place them in the temporary directory with the verified `signing-key.asc`.
+Releases also include `SHA256SUMS` and its signature `SHA256SUMS.asc`.
+
+```sh
+gpg --dearmor --output release.gpg signing-key.asc
+```
+
+Use the matching pair of commands. Only install if verification succeeds.
+
+**Debian, Ubuntu and Mint**
+
+```sh
+gpgv --keyring "$PWD/release.gpg" gpt-printer_*.deb.asc gpt-printer_*.deb &&
+  sudo apt install ./gpt-printer_*.deb
+```
+
+**Fedora**
+
+```sh
+gpgv --keyring "$PWD/release.gpg" gpt-printer-*.rpm.asc gpt-printer-*.rpm &&
+  sudo dnf install ./gpt-printer-*.rpm
+```
+
+Direct installs leave your repository configuration unchanged. Download a
+new package for each update or enable the repository above.
+
 ## Removal
 
-Run `gpt-printer uninstall` as the desktop user **before** removing the package.
-If you also wish to remove the update source, use the commands for your system.
+Finish any drafts that depend on local files. Optionally run
+`gpt-printer clean` to delete staged copies before removal. Your package
+manager removes the managed printer and menu integration. It leaves CUPS
+available to other printers. On APT and DNF, the first command removes the
+package. The remaining commands also remove the project’s update source.
 
 **APT**
 
 ```sh
 sudo apt remove gpt-printer
-sudo rm -f /etc/apt/sources.list.d/gpt-printer.sources /etc/apt/keyrings/gpt-printer.asc
+sudo rm /etc/apt/sources.list.d/gpt-printer.sources /etc/apt/keyrings/gpt-printer.asc
 sudo apt update
 ```
 
@@ -86,7 +123,7 @@ sudo apt update
 
 ```sh
 sudo dnf remove gpt-printer
-sudo rm -f /etc/yum.repos.d/gpt-printer.repo /etc/pki/rpm-gpg/RPM-GPG-KEY-gpt-printer
+sudo rm /etc/yum.repos.d/gpt-printer.repo /etc/pki/rpm-gpg/RPM-GPG-KEY-gpt-printer
 ```
 
 **Arch**

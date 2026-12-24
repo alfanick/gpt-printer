@@ -14,6 +14,7 @@ import unicodedata
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import BinaryIO
 
 DOT_FILE_LIMIT = 20 * 1024 * 1024
 DOT_COUNT_LIMIT = 20
@@ -104,23 +105,33 @@ def _image_pdf(source, dest):
 
 def stage(source: Path, title: str = "", *, images=False) -> Job:
     """Copy the printer's temporary input before acknowledging the print job."""
-    root = spool()
     if not source.is_file():
         raise RuntimeError("Choose a regular document file.")
+    with source.open("rb") as src:
+        return stage_stream(
+            src, title or source.name, image_path=source if images else None
+        )
+
+
+def stage_stream(src: BinaryIO, title: str, *, image_path: Path | None = None) -> Job:
+    """Publish only completed jobs. CUPS streams a PDF to stdin by default."""
+    root = spool()
     draft = Path(tempfile.mkdtemp(dir=root, prefix=".staging-"))
-    name = _filename(title or source.name)
+    name = _filename(title)
     try:
-        with source.open("rb") as src, (draft / name).open("xb") as dst:
+        with (draft / name).open("xb") as dst:
             header = src.read(1024)
-            if images and header.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")):
-                _image_pdf(source, dst)
+            if image_path is not None and header.startswith(
+                (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")
+            ):
+                _image_pdf(image_path, dst)
             elif b"%PDF-" in header:
                 dst.write(header)
                 shutil.copyfileobj(src, dst)
             else:
                 raise RuntimeError(
                     "Choose a PDF, PNG or JPEG file."
-                    if images
+                    if image_path is not None
                     else "The print job must be a PDF."
                 )
         (draft / name).chmod(0o600)

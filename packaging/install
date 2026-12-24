@@ -5,7 +5,13 @@ dest=${1:?staging directory required}
 [[ "$dest" = /* && "$dest" != / ]]
 share=$dest/usr/share/gpt-printer
 install -Dm755 packaging/gpt-printer "$dest/usr/bin/gpt-printer"
-install -Dm644 packaging/gpt-printer.desktop "$dest/usr/share/applications/gpt-printer.desktop"
+install -Dm700 packaging/backend "$dest/usr/lib/cups/backend/gpt-printer"
+install -Dm644 packaging/ChatGPT.ppd "$share/ChatGPT.ppd"
+install -Dm755 packaging/maintain "$share/maintain"
+for unit in gpt-printer-configure.service gpt-printer-desktop.{path,service}; do
+    install -Dm644 "packaging/$unit" "$dest/usr/lib/systemd/system/$unit"
+done
+install -Dm644 packaging/gpt-printer-queue@.service "$dest/usr/lib/systemd/user/gpt-printer-queue@.service"
 install -Dm644 LICENSE "$dest/usr/share/licenses/gpt-printer/LICENSE"
 install -Dm644 gpt-printer-setup.py "$share/gpt-printer-setup.py"
 while IFS= read -r -d '' file; do

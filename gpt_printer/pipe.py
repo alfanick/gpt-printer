@@ -44,7 +44,12 @@ class Pipe:
         return bool(os.waitpid(self.pid, os.WNOHANG)[0])
 
     def call(
-        self, method: str, params: dict | None = None, *, page: bool = False
+        self,
+        method: str,
+        params: dict | None = None,
+        *,
+        page: bool = False,
+        timeout: float = 10,
     ) -> dict:
         self.counter += 1
         message: dict[str, Any] = {
@@ -54,7 +59,7 @@ class Pipe:
         }
         if page:
             message["sessionId"] = self.session
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + timeout
         data = memoryview(json.dumps(message).encode() + b"\0")
         while data:
             if not select.select(
@@ -72,7 +77,7 @@ class Pipe:
                 chunk = os.read(self.reader, 65536)
                 if not chunk:
                     raise RuntimeError(
-                        "Quit ChatGPT completely, then run gpt-printer launch again."
+                        "Quit ChatGPT, then reopen it from the applications menu."
                     )
                 self.buffer.extend(chunk)
                 if len(self.buffer) > 8_000_000:

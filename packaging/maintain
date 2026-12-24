@@ -1,0 +1,60 @@
+#!/bin/sh
+# Called by DEB, RPM and pacman. Never select a desktop user from a root hook.
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+configure=gpt-printer-configure.service
+watch=gpt-printer-desktop.path
+
+live_system() {
+    [ -d /run/systemd/system ] && ! systemd-detect-virt --chroot 2>/dev/null
+}
+
+masked() {
+    case "$(systemctl --root=/ is-enabled "$1" 2>/dev/null || true)" in
+        masked|masked-runtime)
+            echo "GPT Printer: $1 is masked. Leaving the administrator's mask in place." >&2
+            return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+case "$1" in
+    configure)
+        set --
+        if ! masked "$watch" && ! masked gpt-printer-desktop.service; then
+            set -- "$watch"
+        fi
+        if ! masked cups.service && ! masked cups.socket && ! masked "$configure"; then
+            set -- "$@" cups.service "$configure"
+        fi
+        [ "$#" -gt 0 ] || exit 0
+        # An offline package install prepares the target's next boot only.
+        systemctl --root=/ --quiet enable "$@"
+        if ! live_system; then
+            echo "GPT Printer: CUPS configuration is scheduled for the next systemd boot."
+            exit 0
+        fi
+        systemctl daemon-reload
+        # Debian's wrapper consults policy-rc.d for every unit, including CUPS.
+        # A conflicting printer name or failed CUPS service must not leave
+        # dpkg half-configured. The enabled unit retries at the next boot.
+        if command -v deb-systemd-invoke >/dev/null; then
+            starter=deb-systemd-invoke
+        else
+            starter=systemctl
+        fi
+        if ! "$starter" start "$@"; then
+            echo "GPT Printer: automatic setup failed. Check systemctl status cups.service $configure $watch." >&2
+        fi
+        ;;
+    remove)
+        if live_system; then
+            systemctl stop "$watch" gpt-printer-desktop.service "$configure" || true
+        fi
+        systemctl --root=/ --quiet disable "$watch" "$configure"
+        # Do not disable CUPS. Other printers and applications can depend on it.
+        /usr/bin/gpt-printer remove-system ||
+            echo "GPT Printer: could not finish cleanup. Check the local CUPS queue." >&2
+        ;;
+    *) exit 2 ;;
+esac

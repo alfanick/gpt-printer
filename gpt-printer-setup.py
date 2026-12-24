@@ -1,14 +1,12 @@
 #!/usr/bin/python3
-"""Standalone release installer and the installed setup/doctor/uninstall commands."""
+"""Standalone release installer and read-only diagnostics for GPT Printer."""
 
 import argparse
 import json
 import os
 import platform
-import pwd
 import re
 import shutil
-import socket
 import stat
 import subprocess
 import sys
@@ -24,17 +22,19 @@ CHATGPT_DOC = "https://learn.chatgpt.com/docs/linux/linux-app"
 FINGERPRINT = "@GPG_FINGERPRINT@"  # Pinned when publishing the release asset
 CLI = Path("/usr/bin/gpt-printer")
 QUEUE = "ChatGPT"
-PORT = 8631
-URI = f"ipp://127.0.0.1:{PORT}/ipp/print"
-UNIT = "gpt-printer.service"
-OWNER = f"GPT Printer local uid {os.getuid()}"
+URI = "gpt-printer:/"
+OWNER = "GPT Printer local PDF backend"
+LEGACY_URI = "ipp://127.0.0.1:8631/ipp/print"
+PPD = "/usr/share/gpt-printer/ChatGPT.ppd"
+OVERLAY = Path("/usr/local/share/applications/chatgpt.desktop")
+MAINTAIN = Path("/usr/share/gpt-printer/maintain")
 SYSTEM_PATH = "/usr/bin:/usr/sbin:/bin:/sbin"
 COMMON = "cups cups-filters"
 PACKAGES = {
-    "apt": f"{COMMON} cups-client cups-ipp-utils python3 python3-gi python3-cairo python3-gi-cairo "
+    "apt": f"{COMMON} cups-client python3 python3-gi python3-cairo python3-gi-cairo "
     "gir1.2-gdkpixbuf-2.0 gir1.2-gtk-4.0 gir1.2-atspi-2.0 poppler-utils",
-    "dnf": f"{COMMON} cups-client cups-printerapp cups-ipptool python3 python3-gobject "
-    "python3-cairo gdk-pixbuf2 gobject-introspection gtk4 at-spi2-core poppler-utils",
+    "dnf": f"{COMMON} cups-client python3 python3-gobject "
+    "python3-cairo gdk-pixbuf2 gobject-introspection gtk4 at-spi2-core libglvnd-gles poppler-utils",
     "pacman": f"{COMMON} python python-gobject python-cairo gdk-pixbuf2 gtk4 at-spi2-core poppler",
 }
 REPOS = {
@@ -128,10 +128,6 @@ def executable(name):
     return shutil.which(name, path=SYSTEM_PATH)
 
 
-def user_active():
-    return run("systemctl", "--user", "is-active", "--quiet", UNIT).returncode == 0
-
-
 def scheduler_active():
     return run("systemctl", "is-active", "--quiet", "cups.service").returncode == 0
 
@@ -144,82 +140,117 @@ def local_server():
     )
 
 
-def port_free():
-    # ippeveprinter binds both address families even with DNS-SD disabled.
-    for family, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
-        try:
-            with socket.socket(family, socket.SOCK_STREAM) as sock:
-                sock.bind((host, PORT))
-        except OSError:
-            return False
-    return True
-
-
 def queue_state():
     result = run("lpstat", "-h", local_server(), "-v")
     if (
         result.returncode
         and "No destinations added" not in result.stderr + result.stdout
     ):
-        raise SetupError(
-            "Cannot inspect local CUPS queues. Check lpstat -h localhost -v."
-        )
+        raise SetupError("Cannot inspect local CUPS queues.")
     for line in result.stdout.splitlines():
         prefix, _, uri = line.partition(": ")
         if prefix.casefold() == f"device for {QUEUE}".casefold():
             info = run("lpstat", "-h", local_server(), "-l", "-p", QUEUE)
-            owned = any(
-                item.strip() == f"Location: {OWNER}"
-                for item in info.stdout.splitlines()
-            )
-            return "owned" if uri.strip() == URI and owned else "conflict"
-        if uri.strip() == URI and "/" not in prefix:
+            if info.returncode:
+                raise SetupError("Cannot inspect the ChatGPT printer.")
+            for item in info.stdout.splitlines():
+                location = item.strip()
+                if uri.strip() == URI and location == f"Location: {OWNER}":
+                    return "owned"
+                if uri.strip() == LEGACY_URI and re.fullmatch(
+                    r"Location: GPT Printer local uid [0-9]+", location
+                ):
+                    return "legacy"
             return "conflict"
     return "absent"
 
 
-def ipp_ready():
-    result = run(
-        "ipptool", "-tv", "-T", "2", URI, "get-printer-attributes.test", timeout=5
+def configure_queue(*, remove=False):
+    # Let systemd finish opening the local scheduler. Never target a remote server.
+    for retry in range(20):
+        try:
+            state = queue_state()
+            break
+        except SetupError:
+            if remove:
+                print(
+                    "CUPS is unavailable. Could not inspect the printer during removal.",
+                    file=sys.stderr,
+                )
+                return
+            if retry == 19:
+                raise
+            time.sleep(0.25)
+    command = ["lpadmin", "-h", local_server()]
+    if remove:
+        if state == "owned":
+            execute(*command, "-x", QUEUE)
+        return
+    if state == "conflict":
+        raise SetupError(
+            "A different printer already uses the name ChatGPT. It was left untouched."
+        )
+    if state == "owned":
+        return
+    # Replace only our exact 0.1 queue, in place. Preserve the user's default.
+    execute(
+        *command,
+        "-p",
+        QUEUE,
+        "-E",
+        "-v",
+        URI,
+        "-P",
+        PPD,
+        "-D",
+        QUEUE,
+        "-L",
+        OWNER,
+        "-o",
+        "printer-is-shared=false",
+        "-o",
+        "printer-error-policy=abort-job",
+        "-u",
+        "allow:all",
     )
-    return result.returncode == 0 and any(
-        "document-format-supported" in line and "application/pdf" in line
-        for line in result.stdout.splitlines()
-    )
+    if queue_state() != "owned":
+        raise SetupError("CUPS could not verify the ChatGPT printer.")
+
+
+def maintain(operation):
+    if os.geteuid() != 0:
+        raise SetupError("System integration is managed by the installed package.")
+    from gpt_printer import menu
+
+    remove = operation == "remove-system"
+    menu.sync(remove=remove)
+    if operation != "sync-desktop":
+        configure_queue(remove=remove)
 
 
 def automation_ready():
     return CLI.is_file() and run(CLI, "probe", timeout=30).returncode == 0
 
 
-def files():
-    systemd = (
-        Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-        / "systemd/user"
+def menu_installed():
+    return (
+        OVERLAY.is_file()
+        and not OVERLAY.is_symlink()
+        and "Exec=/usr/bin/gpt-printer --desktop-entry"
+        in OVERLAY.read_text(encoding="utf-8")
     )
-    hook = Path.home() / ".local/libexec/gpt-printer-intake"
-    service = f"""# Managed by GPT Printer
-[Unit]
-Description=GPT Printer local PDF receiver
 
-[Service]
-Type=simple
-UMask=0077
-RuntimeDirectory=gpt-printer-ipp
-RuntimeDirectoryMode=0700
-ExecStart={executable("ippeveprinter") or "ippeveprinter"} -n localhost -r off -p {PORT} -f application/pdf -s 10,10 -d %t/gpt-printer-ipp -K %t/gpt-printer-ipp -c %h/.local/libexec/gpt-printer-intake --no-web-forms {QUEUE}
-StandardOutput=null
-StandardError=null
-Restart=on-failure
-RestartSec=3
 
-[Install]
-WantedBy=default.target
-"""
-    return {
-        hook: (f'#!/bin/sh\nexec {CLI} intake "$1"\n', 0o700),
-        systemd / UNIT: (service, 0o600),
-    }
+def check_integration():
+    if not MAINTAIN.is_file() or not scheduler_active() or queue_state() != "owned":
+        raise SetupError(
+            "Printer registration is incomplete. Check systemctl status gpt-printer-configure.service."
+        )
+    if not menu_installed():
+        raise SetupError(
+            "The ChatGPT printer is installed, but its menu integration is missing. "
+            "Check for a custom or unsupported ChatGPT desktop entry."
+        )
 
 
 def managed(path, expected):
@@ -295,13 +326,6 @@ def preflight():
         if session
         else "Run as the logged-in desktop user",
     )
-    record(
-        "admin",
-        "ok" if executable("sudo") else "blocked",
-        "sudo authorization checked on confirmation"
-        if executable("sudo")
-        else "Install sudo first",
-    )
     if not pm or not executable(pm):
         record(
             "packages", "blocked", "Unsupported or unavailable system package manager"
@@ -319,6 +343,18 @@ def preflight():
     missing = [
         name for name in PACKAGES[pm].split() + ["gpt-printer"] if not present(pm, name)
     ]
+    # A previous release can already have all its dependencies installed.
+    if "gpt-printer" not in missing and CLI.is_file():
+        version = run(CLI, "--version").stdout.strip()
+        if version.startswith("gpt-printer 0.1."):
+            missing.append("gpt-printer")
+    record(
+        "admin",
+        "ok" if not missing or executable("sudo") else "blocked",
+        "Package installation may require sudo"
+        if missing
+        else "No administrator action needed",
+    )
     unresolved = [p for p in missing if p != "gpt-printer" and not available(pm, p)]
     record(
         "packages",
@@ -349,8 +385,6 @@ def preflight():
         tools = [
             "lpadmin",
             "lpstat",
-            "ippeveprinter",
-            "ipptool",
             "pdftocairo",
             "pdfinfo",
         ]
@@ -375,7 +409,7 @@ def preflight():
     record(
         "cups",
         "ok" if active else "pending",
-        "Active" if active else "Local CUPS needs activation",
+        "Active" if active else "Package installation starts the local CUPS scheduler",
     )
     state = queue_state() if active and executable("lpstat") else "unknown"
     record(
@@ -383,44 +417,21 @@ def preflight():
         {"owned": "ok", "conflict": "blocked"}.get(state, "pending"),
         f"{QUEUE} {state}",
     )
-    for path, (content, _) in files().items():
-        managed(path, content.encode())
-    running = session and user_active()
-    if running and not all(p.exists() for p in files()):
-        record("listener", "blocked", "A different user unit already uses " + UNIT)
-    elif running:
-        ready = ipp_ready() if executable("ipptool") else False
-        enabled = (
-            run("systemctl", "--user", "is-enabled", "--quiet", UNIT).returncode == 0
-        )
-        if ready and not enabled:
-            record(
-                "listener",
-                "pending",
-                "PDF IPP endpoint needs to be enabled for future sessions",
-            )
-        else:
-            record(
-                "listener",
-                "ok" if ready else "blocked",
-                "PDF IPP endpoint" if ready else "IPP probe failed",
-            )
-    else:
-        free = port_free()
-        record(
-            "listener",
-            "pending" if free else "blocked",
-            f"Loopback port {PORT} available"
-            if free
-            else f"Port {PORT} busy or IPv6 loopback unavailable",
-        )
+    integrated = menu_installed()
+    record(
+        "menu",
+        "ok" if integrated else "pending",
+        "ChatGPT menu integration installed"
+        if integrated
+        else "Waiting for the standard ChatGPT menu entry",
+    )
     automation = chat and session and not missing and automation_ready()
     record(
         "automation",
         "ok" if automation else "pending",
         "Desktop integration ready"
         if automation
-        else "Start ChatGPT with gpt-printer launch, then rerun setup",
+        else "Open ChatGPT from the applications menu",
     )
     return pm, missing, checks
 
@@ -503,133 +514,19 @@ def check_report(checks, as_json=False):
     return ready
 
 
-def admin_queue(*args):
-    execute("sudo", "lpadmin", "-h", local_server(), *args)
-
-
-def remove_queue():
-    if queue_state() == "owned":
-        admin_queue("-x", QUEUE)
-
-
-def user_systemctl(*args):
-    execute("systemctl", "--user", *args)
-
-
-def activate():
-    """Only register the CUPS destination once the two live probes succeed."""
-    with ExitStack() as rollback:
-        if not scheduler_active():
-            # Start CUPS for this boot and enable only socket activation for later logins.
-            if run("systemctl", "is-enabled", "--quiet", "cups.socket").returncode:
-                execute("sudo", "systemctl", "enable", "cups.socket")
-                rollback.callback(
-                    execute, "sudo", "systemctl", "disable", "cups.socket"
-                )
-            socket_inactive = run(
-                "systemctl", "is-active", "--quiet", "cups.socket"
-            ).returncode
-            if socket_inactive:
-                rollback.callback(execute, "sudo", "systemctl", "stop", "cups.socket")
-            execute("sudo", "systemctl", "start", "cups.service")
-            rollback.callback(execute, "sudo", "systemctl", "stop", "cups.service")
-        state = queue_state()
-        if state == "conflict":
-            raise SetupError(
-                "Another print queue uses the name ChatGPT or the reserved destination."
-            )
-
-        rollback.callback(user_systemctl, "daemon-reload")
-        for path, (content, mode) in files().items():
-            if managed(path, content.encode()):
-                continue
-            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            with path.open("x") as new:
-                rollback.callback(path.unlink, missing_ok=True)
-                os.fchmod(new.fileno(), mode)
-                new.write(content)
-        user_systemctl("daemon-reload")
-        if run("systemctl", "--user", "is-enabled", "--quiet", UNIT).returncode:
-            user_systemctl("enable", UNIT)
-            rollback.callback(user_systemctl, "disable", UNIT)
-        if not user_active():
-            rollback.callback(user_systemctl, "stop", UNIT)
-            user_systemctl("start", UNIT)
-
-        for _ in range(10):
-            if user_active() and ipp_ready():
-                break
-            time.sleep(0.25)
-        else:
-            raise SetupError(
-                "Local IPP PDF probe failed. Check port 8631, IPv6 loopback and Avahi."
-            )
-        if not automation_ready():
-            raise SetupError(
-                "ChatGPT integration is unavailable. Run gpt-printer launch, then repeat setup."
-            )
-        if state == "absent":
-            # Recheck after the probes in case a concurrent installation won the race.
-            if queue_state() != "absent":
-                raise SetupError("Printer changed during setup. Re-run doctor.")
-            rollback.callback(remove_queue)
-            user = pwd.getpwuid(os.getuid()).pw_name
-            admin_queue(
-                "-p",
-                QUEUE,
-                "-E",
-                "-v",
-                URI,
-                "-m",
-                "everywhere",
-                "-D",
-                QUEUE,
-                "-L",
-                OWNER,
-                "-o",
-                "printer-is-shared=false",
-                "-u",
-                f"allow:{user}",
-            )
-            if queue_state() != "owned":
-                raise SetupError("Could not verify the registered local print queue.")
-        rollback.pop_all()
-    print("ChatGPT is ready in the print dialog.")
-
-
-def uninstall():
-    if os.getuid() == 0:
-        raise SetupError("Run uninstall as the desktop user who ran setup.")
-    paths = [p for p, (data, _) in files().items() if managed(p, data.encode())]
-    if not scheduler_active() and paths:
-        raise SetupError(
-            "Local CUPS is inactive. Start cups.service first to check the queue."
-        )
-    owned = scheduler_active() and queue_state() == "owned"
-    if not paths and not owned:
-        print("No managed GPT Printer installation found for this account.")
-        return
-    if not confirm(
-        "Remove this account's managed printer and receiver? Packages and CUPS stay installed."
-    ):
-        return
-    if owned:
-        execute("sudo", "-v")
-        remove_queue()
-    if any(p.name == UNIT for p in paths):
-        user_systemctl("disable", "--now", UNIT)
-    for path in paths:
-        path.unlink()
-    user_systemctl("daemon-reload")
-    print(
-        "GPT Printer setup removed. See docs/install.md for optional package and repository removal."
-    )
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "command", choices=("setup", "doctor", "uninstall"), nargs="?", default="setup"
+        "command",
+        choices=(
+            "setup",
+            "doctor",
+            "configure-system",
+            "remove-system",
+            "sync-desktop",
+        ),
+        nargs="?",
+        default="setup",
     )
     parser.add_argument(
         "--json", action="store_true", help="Machine-readable doctor output"
@@ -638,8 +535,8 @@ def main():
     if args.json and args.command != "doctor":
         parser.error("--json is only valid with doctor")
     try:
-        if args.command == "uninstall":
-            uninstall()
+        if args.command in ("configure-system", "remove-system", "sync-desktop"):
+            maintain(args.command)
             return 0
         pm, missing, checks = preflight()
         ready = check_report(checks, args.json)
@@ -648,32 +545,32 @@ def main():
         if ready:
             print("GPT Printer is already configured.")
             return 0
-        if any(c["status"] == "blocked" for c in checks.values()):
-            raise SetupError("Resolve the blocked checks before running setup again.")
+        if any(check["status"] == "blocked" for check in checks.values()):
+            raise SetupError("Resolve the blocked checks before installing.")
         if missing:
             if "gpt-printer" in missing:
                 print(
-                    f"Configure the signed {pm} repository at {BASE} with fingerprint {FINGERPRINT}."
+                    f"Use the signed {pm} repository at {BASE} with fingerprint {FINGERPRINT}."
                 )
+            print(
+                "Installing enables local CUPS, adds the ChatGPT printer and integrates the ChatGPT menu entry."
+            )
             if not confirm(
-                "Refresh package metadata and install the listed missing packages?"
+                "Refresh package metadata and install or upgrade the listed packages?"
             ):
                 return 1
             execute("sudo", "-v")
             install_packages(pm, missing)
-            # Check again in the installed copy, including new runtime dependencies.
-            return subprocess.call([str(CLI), "setup"])
-        if checks["automation"]["status"] != "ok":
-            raise SetupError(
-                "Quit ChatGPT yourself, open GPT Printer or run gpt-printer launch, "
-                "then run gpt-printer setup from another terminal."
-            )
-        if not confirm(
-            "Enable local CUPS if necessary, enable the per-user receiver and add the ChatGPT queue?"
-        ):
-            return 1
-        execute("sudo", "-v")
-        activate()
+        elif any(checks[key]["status"] != "ok" for key in ("queue", "cups", "menu")):
+            if not confirm(
+                "Start local CUPS and repair the ChatGPT printer and menu entry?"
+            ):
+                return 1
+            execute("sudo", MAINTAIN, "configure")
+        check_integration()
+        print(
+            "If ChatGPT was running, quit it once. Open ChatGPT from your applications menu and choose ChatGPT in the print dialog."
+        )
         return 0
     except (
         SetupError,

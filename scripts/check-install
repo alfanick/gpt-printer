@@ -49,17 +49,28 @@ elif command -v pacman >/dev/null; then
 else
     exit 1
 fi
-export PATH="/usr/sbin:/usr/bin:/sbin:/bin"
+export PATH="/usr/sbin:/usr/bin:/sbin:/bin" LC_ALL=C
 gpt-printer --help
 check_version "$expected"
-test -f /usr/share/applications/gpt-printer.desktop
-for exe in ippeveprinter ipptool lpadmin lpstat pdfinfo pdftocairo systemctl sudo; do command -v "$exe"; done
+test ! -e /usr/share/applications/gpt-printer.desktop
+backend=/usr/lib/cups/backend/gpt-printer
+[[ $(stat -c '%u:%g:%a' "$backend") == 0:0:700 ]]
+test -s /usr/lib/systemd/user/gpt-printer-queue@.service
+test -s /usr/lib/systemd/system/gpt-printer-desktop.service
+for unit in cups.service cups.socket gpt-printer-configure.service gpt-printer-desktop.path; do
+    systemctl --root=/ is-enabled --quiet "$unit"
+done
+for exe in cupsd lpadmin lpstat pdfinfo pdftocairo systemctl; do command -v "$exe"; done
+cupstestppd /usr/share/gpt-printer/ChatGPT.ppd
 /usr/bin/python3 -I - <<'PY'
 import cairo
+import ctypes
 import gi
 import sys
 import tempfile
 from pathlib import Path
+# GTK loads GLES on demand when opening a window, even with software rendering.
+ctypes.CDLL("libGLESv2.so.2")
 gi.require_foreign("cairo")
 for namespace, version in [("Gtk", "4.0"), ("Gdk", "4.0"), ("GdkPixbuf", "2.0"), ("Atspi", "2.0")]:
     gi.require_version(namespace, version)
@@ -73,3 +84,21 @@ with tempfile.TemporaryDirectory() as temp:
     jobs._image_pdf(source, dest)
     assert dest.read_bytes().startswith(b"%PDF-")
 PY
+
+# These package images have no system manager. Exercise the same provisioning
+# command that the enabled boot unit runs, using a real local scheduler.
+if [[ ! -d /run/systemd/system ]]; then
+    mkdir -p /run/cups
+    cupsd -f &
+    scheduler=$!
+    trap 'if kill "$scheduler" 2>/dev/null; then wait "$scheduler" || true; fi' EXIT
+    gpt-printer configure-system
+    gpt-printer configure-system
+    lpstat -v ChatGPT | grep -Fx 'device for ChatGPT: gpt-printer:/'
+    gpt-printer remove-system
+    if lpstat -p ChatGPT 2>/dev/null; then
+        echo 'The managed printer survived cleanup' >&2
+        exit 1
+    fi
+    kill -0 "$scheduler"
+fi
