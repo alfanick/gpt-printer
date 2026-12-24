@@ -2,7 +2,11 @@
 set -euo pipefail
 mkdir releases
 gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-    --jq '.[] | select(.draft==false and .prerelease==false) | .tag_name' > releases/tags
+    --jq '.[] | select(.draft==false and .prerelease==false) | .tag_name' \
+    | sed -nE '/^v[0-9]+\.[0-9]+\.[0-9]+$/p' | sort -V > releases/tags
+latest=$(tail -1 releases/tags)
+test -n "$latest"
+gh release download "$latest" --dir "releases/$latest" --pattern setup.sh
 while read -r tag; do
     [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
     gh release download "$tag" --dir "releases/$tag" \

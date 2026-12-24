@@ -2,6 +2,12 @@
 # Print the next workflow operation: skip, publish, or rebuild.
 set -euo pipefail
 version=$(scripts/version)
+tag="v$version"
+if [[ ${GITHUB_REF:-} == refs/tags/* ]]; then
+    [[ "$GITHUB_REF" == "refs/tags/$tag" ]] || { echo "Expected tag $tag" >&2; exit 1; }
+    git merge-base --is-ancestor HEAD origin/main || { echo 'Tag must point to a commit on main' >&2; exit 1; }
+    set -- publish
+fi
 case "${1:-}" in
     push)
         before=${2:?previous revision}
@@ -17,6 +23,10 @@ case "${1:-}" in
     publish) ;;
     *) exit 2 ;;
 esac
+if git show-ref --verify --quiet "refs/tags/$tag"; then
+    [[ $(git rev-parse "refs/tags/$tag^{commit}") == "$(git rev-parse HEAD)" ]] ||
+        { echo "$tag already points to a different commit" >&2; exit 1; }
+fi
 latest=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
     --jq '.[] | select(.draft==false and .prerelease==false) | .tag_name' \
     | sed -nE 's/^v([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' | sort -V | tail -1)

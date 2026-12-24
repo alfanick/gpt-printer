@@ -12,6 +12,7 @@ mkdir "$site"
 mkdir -p "$site/apt/pool" "$site/rpm"
 gpg --batch --armor --export-options export-minimal --export "$GPG_FINGERPRINT" > "$site/signing-key.asc"
 
+latest=$(printf '%s\n' "$input"/v* | sort -V | tail -1)
 for directory in "$input"/v*; do
     tag=${directory##*/}
     [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -21,13 +22,16 @@ for directory in "$input"/v*; do
     (
         cd "$directory"
         verify SHA256SUMS.asc SHA256SUMS
-        for asset in "$deb" "$rpm"; do
+        assets=("$deb" "$rpm")
+        if [[ $directory == "$latest" ]]; then assets+=(setup.sh); fi
+        for asset in "${assets[@]}"; do
             awk -v name="$asset" '$2==name {print $1 "  " name}' SHA256SUMS | sha256sum --check --strict
         done
     )
     cp "$directory/$deb" "$site/apt/pool/"
     cp "$directory/$rpm" "$site/rpm/"
 done
+cp "$latest/setup.sh" "$site/setup.sh"
 
 (
     cd "$site/apt"
@@ -67,6 +71,9 @@ cat > "$site/index.html" <<HTML
 <style>body{font:18px/1.55 system-ui;margin:8vh auto;padding:1rem;max-width:40rem}code{overflow-wrap:anywhere}</style>
 <h1>GPT Printer</h1>
 <p>Print a PDF or images to ChatGPT Desktop on Linux.</p>
+<p>On Ubuntu, Mint, Debian or Fedora, run this in a desktop terminal.</p>
+<code>curl -fsSL $base/setup.sh | bash</code>
+<p><a href="setup.sh">Inspect the installer</a> before you run it.</p>
 <p><a href="https://github.com/alfanick/gpt-printer#readme">Installation instructions</a>
  · <a href="https://github.com/alfanick/gpt-printer/releases">Releases</a></p>
 <p><a href="gpt-printer.sources">APT sources</a> · <a href="gpt-printer.repo">DNF repository</a>

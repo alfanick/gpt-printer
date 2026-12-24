@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: ['v*']
   schedule:
     - cron: '27 6 * * 1'
   workflow_dispatch:
@@ -37,7 +38,7 @@ jobs:
           ruff check .
           ruff format --check .
           mypy --ignore-missing-imports --follow-imports=skip gpt_printer
-          shellcheck -x scripts/* packaging/install packaging/gpt-printer
+          shellcheck -x setup.sh scripts/* packaging/install packaging/gpt-printer
           desktop-file-validate packaging/gpt-printer.desktop
           "$(go env GOPATH)/bin/actionlint"
           git diff --check
@@ -119,7 +120,9 @@ jobs:
 
   plan:
     needs: [quality, codeql, install]
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: >-
+      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     outputs:
       operation: ${{ steps.plan.outputs.operation }}

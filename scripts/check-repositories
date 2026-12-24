@@ -2,6 +2,7 @@
 # The calling job supplies already-built packages. Never use the production key.
 set -euo pipefail
 export LC_ALL=C
+export GPG_PASSPHRASE=disposable-ci-key
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 release="$work/v$(scripts/version)"
@@ -32,6 +33,25 @@ fi
 (
     cd "$release"
     sha256sum --check --strict SHA256SUMS
+)
+# Exercise the piped bootstrap offline using the actual signed test assets.
+(
+    export release
+    # Exported to the child Bash process below.
+    # shellcheck disable=SC2329
+    curl() {
+        local url=${!#}
+        cp "$release/${url##*/}" .
+    }
+    export -f curl
+    bash -s -- --help < build/test-site/setup.sh > "$work/help"
+    grep -q 'doctor' "$work/help"
+    sed 's/readonly fingerprint=.*/readonly fingerprint=WRONG/' build/test-site/setup.sh > "$work/wrong-key.sh"
+    if bash "$work/wrong-key.sh" --help 2>"$work/wrong-key.log"; then exit 1; fi
+    grep -q 'Invalid release signature' "$work/wrong-key.log"
+    printf 'modified' >> "$release/gpt-printer-setup.py"
+    if bash -s -- --help < build/test-site/setup.sh >"$work/tamper-helper.log" 2>&1; then exit 1; fi
+    grep -q 'gpt-printer-setup.py: FAILED' "$work/tamper-helper.log"
 )
 # Reject a substituted pool package before publishing any generated indexes.
 printf 'modified' >> "$release"/gpt-printer_*.deb

@@ -1,17 +1,18 @@
 # Installing from the package repositories
 
 The [setup helper](install.md) adds the appropriate repository for you. To manage
-it yourself, use the instructions below after the [first stable release](https://github.com/alfanick/gpt-printer/releases).
+it yourself, use the instructions below.
 The [package site](https://alfanick.github.io/gpt-printer/) is generated from
 stable GitHub releases. APT and DNF handle future updates.
 After installing, [connect ChatGPT and register the printer](install.md#connect-chatgpt-and-register-the-printer).
 
 ## Verify the signing key
 
-Use a temporary directory. Download the public key and check its full
-fingerprint against the `FINGERPRINT` value in the standalone
-`gpt-printer-setup.py` on the latest GitHub release before installing it.
-The source tree contains a placeholder until publication.
+Use a temporary directory. Before installing the public key, check that it
+has exactly one primary key with the following fingerprint, also pinned in
+[`setup.sh`](../setup.sh).
+
+`38DC8508FD377CE31C053101AFD5A66B4C8ECA9B`
 
 ```sh
 cd "$(mktemp -d)"

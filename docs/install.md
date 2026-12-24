@@ -27,17 +27,26 @@ support and leaves the original ChatGPT launcher intact.
 
 ## Install the package
 
-After the [first stable release](https://github.com/alfanick/gpt-printer/releases),
-download the release installer for Ubuntu, Mint, Debian or Fedora. Run it
-as yourself. The file in a source checkout has no production signing key pin.
+On Ubuntu, Mint, Debian or Fedora, run the installer in a desktop terminal.
+It needs Bash, curl, GnuPG and system Python. Run it without sudo.
 
 ```sh
-curl -fLO https://github.com/alfanick/gpt-printer/releases/latest/download/gpt-printer-setup.py
-/usr/bin/python3 -I gpt-printer-setup.py doctor
-/usr/bin/python3 -I gpt-printer-setup.py
+curl -fsSL https://alfanick.github.io/gpt-printer/setup.sh | bash
+```
+
+To inspect the script first and run a read-only compatibility check, use
+these commands instead.
+
+```sh
+curl -fLO https://alfanick.github.io/gpt-printer/setup.sh
+less setup.sh
+bash setup.sh doctor
+bash setup.sh
 ```
 
 The optional `doctor` command exits with status 1 until setup is complete.
+The script checks the signature on the latest [release](https://github.com/alfanick/gpt-printer/releases/latest)
+and verifies the SHA-256 checksum of `gpt-printer-setup.py` before running it.
 The installer shows missing packages and any conflicts before asking for
 permission to configure the signed repository and install dependencies.
 It verifies the signing key against the fingerprint embedded in the release,

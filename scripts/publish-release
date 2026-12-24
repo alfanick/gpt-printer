@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 tag=v$(scripts/version)
+target=$(git rev-parse HEAD)
+notes=(--generate-notes)
+if [[ -s "docs/releases/$tag.md" ]]; then notes=(--notes-file "docs/releases/$tag.md"); fi
+if [[ ${GITHUB_REF:-} == refs/tags/* ]]; then
+    [[ "$GITHUB_REF" == "refs/tags/$tag" ]]
+    [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha) == "$target" ]]
+fi
 # A failed upload may have left a draft. Never mutate a published release.
 draft=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
     --jq ".[] | select(.tag_name==\"$tag\" and .draft==true) | .target_commitish")
 if [[ -n "$draft" ]]; then
-    [[ "$draft" == "$GITHUB_SHA" ]] || { echo 'Draft targets a different revision' >&2; exit 1; }
+    [[ "$draft" == "$target" ]] || { echo 'Draft targets a different revision' >&2; exit 1; }
     gh release upload "$tag" dist/* --clobber
 else
-    gh release create "$tag" dist/* --draft --target "$GITHUB_SHA" --generate-notes --title "$tag"
+    gh release create "$tag" dist/* --draft --target "$target" "${notes[@]}" --title "GPT Printer $tag"
 fi
 gh release edit "$tag" --draft=false

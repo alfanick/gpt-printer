@@ -14,11 +14,18 @@ rpmsign --define "__gpg /usr/bin/gpg" --define "_gpg_name $GPG_FINGERPRINT" \
 rpmkeys --dbpath "$GNUPGHOME/rpmdb" --import signing-key.asc
 rpmkeys --dbpath "$GNUPGHOME/rpmdb" --checksig ./*.rpm
 assets=(gpt-printer_*.deb gpt-printer-*.rpm gpt-printer-setup.py signing-key.asc)
-if [[ ${1:-} != --native-only ]]; then assets+=(PKGBUILD gpt-printer-*.tar.gz); fi
+if [[ ${1:-} != --native-only ]]; then
+    if [[ ${1:-} == --test ]]; then
+        sed -i "s/^    readonly fingerprint=.*/    readonly fingerprint=$GPG_FINGERPRINT/" setup.sh
+    fi
+    grep -Fxq "    readonly fingerprint=$GPG_FINGERPRINT" setup.sh
+    assets+=(setup.sh PKGBUILD gpt-printer-*.tar.gz)
+fi
 LC_ALL=C sha256sum -- "${assets[@]}" > SHA256SUMS
 sign --armor --detach-sign SHA256SUMS
 verify SHA256SUMS.asc SHA256SUMS
 if [[ ${1:-} == --test ]]; then
     # The disposable CI key must never go into the uploaded artifact.
-    gpg --batch --armor --export-secret-keys "$GPG_FINGERPRINT" > ../ci-private.asc
+    gpg --batch --pinentry-mode loopback --passphrase-file "$GNUPGHOME/passphrase" \
+        --armor --export-secret-subkeys "$GPG_FINGERPRINT" > ../ci-private.asc
 fi

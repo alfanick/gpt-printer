@@ -1,9 +1,9 @@
 # Releases and package repositories
 
 [CI and release](../.github/workflows/ci.yml) tests pull requests, pushes to
-`main`, manual runs and a weekly schedule. Only a version increase on `main`
-or an explicit manual **publish** can create a release. A missing previous
-version counts as initial setup and skips publication.
+`main`, version tags, manual runs and a weekly schedule. A version increase on
+`main`, a matching `vX.Y.Z` tag on a commit from `main`, or a manual **publish**
+can release a build. The initial push of a new project skips publication.
 
 ## One-time GitHub setup
 
@@ -11,7 +11,9 @@ version counts as initial setup and skips publication.
    changes to workflows, packaging, setup and release scripts. Keep the default
    workflow token read-only. Protect `v*` tags and enable immutable releases.
 2. Under **Settings → Pages → Build and deployment**, choose **GitHub Actions**.
-   Allow the `github-pages` and `signing` environments to deploy from `main` only.
+   Allow the `github-pages` and `signing` environments to deploy only from the
+   `main` branch and `v*.*.*` tags. Limit who can push either ref. A workflow
+   on an allowed ref can use the environment secrets.
    Configure trusted reviewers for `signing` where possible. Approve both the
    package-signing and index-signing jobs when using required reviewers.
 3. Create a dedicated OpenPGP release key on a trusted machine. Keep the
@@ -31,12 +33,20 @@ version counts as initial setup and skips publication.
 
    Supply the signing passphrase interactively. Keep private material out of
    the checkout, logs and repository-level secrets. Record the fingerprint
-   independently for users. Renew the signing subkey before expiry and export
+   in `setup.sh` and [the installation instructions](repositories.md) before
+   publishing. Renew the signing subkey before expiry and export
    all signing subkeys under the same primary fingerprint. Changing the primary
    requires a planned client key transition and retaining verification keys
    for old manifests.
-4. Publish from the public repository with **Actions → CI and release → Run
-   workflow → main → publish**. The release assets include a pinned installer,
+4. After the first commit passes CI on `main`, push its matching release tag.
+
+   ```sh
+   tag="v$(scripts/version)"
+   git tag -a "$tag" -m "GPT Printer $tag"
+   git push origin "refs/tags/$tag"
+   ```
+
+   The release assets include `setup.sh`, a pinned Python installer,
    `.deb`, `.rpm`, Arch `PKGBUILD`, source archive, public key, checksums
    and a detached signature. Verify that the first [Pages deployment](https://alfanick.github.io/gpt-printer/)
    serves the fingerprint you recorded. Test the [install commands](repositories.md)
@@ -48,14 +58,18 @@ repository generator and documentation before enabling releases.
 
 ## Routine releases and recovery
 
-Bump `__version__` in `gpt_printer/__init__.py` to a stable `X.Y.Z` in the
-release change. The checked packages are signed, attested and uploaded to a
-draft. Only a complete draft is published, creating the matching `vX.Y.Z`
-tag. Avoid pre-creating the tag. To fix a published build, increase the version.
+Bump `__version__` in `gpt_printer/__init__.py` to a stable `X.Y.Z`. Add
+`docs/releases/vX.Y.Z.md` for curated notes or let GitHub generate them.
+On `main`, the workflow signs and attests the tested packages, uploads
+them to a draft and publishes the matching `vX.Y.Z` tag with the release.
+A direct tag push runs the same checks. Pick one trigger per release.
+The tag must match the Python, DEB, RPM and Arch versions. To fix a
+published build, increase the version.
 
 The following repository job downloads signed manifests and package assets
 for every stable version from GitHub Releases. It verifies each package before
-rebuilding a complete Pages artifact. APT gets a flat archive with signed
+rebuilding a complete Pages artifact. The newest verified release supplies
+the public `setup.sh`. APT gets a flat archive with signed
 `InRelease` and `Release.gpg`. DNF gets signed RPMs and signed `repomd.xml`.
 This preserves old package URLs across deployments. Monitor the
 [Pages size and bandwidth limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)

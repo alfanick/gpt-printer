@@ -10,18 +10,15 @@
 
 ## Install
 
-Install the [official ChatGPT desktop app](https://learn.chatgpt.com/docs/linux/linux-app) and sign in. Run setup as your regular desktop user.
-
-**Before the first release**, [try the chooser from source](docs/development.md#try-it-locally). The following installer and signed repositories become available with the first [published release](https://github.com/alfanick/gpt-printer/releases).
-
-For **Ubuntu, Linux Mint, Debian and Fedora**, download the setup helper and review its compatibility report.
+Install the [ChatGPT desktop app](https://learn.chatgpt.com/docs/linux/linux-app) and sign in. On **Ubuntu, Linux Mint, Debian or Fedora**, run this in a terminal as your regular desktop user.
 
 ```sh
-curl -fLO https://github.com/alfanick/gpt-printer/releases/latest/download/gpt-printer-setup.py
-/usr/bin/python3 -I gpt-printer-setup.py
+curl -fsSL https://alfanick.github.io/gpt-printer/setup.sh | bash
 ```
 
-Setup checks your system and asks before installing packages or enabling services. Once installed, quit ChatGPT and open **GPT Printer** from your applications menu. This launches ChatGPT with print support. Finish registration in your terminal.
+The [script](setup.sh) verifies the installer against the signed release. Setup checks your system and asks before adding the project's APT or DNF repository and installing packages. Your package manager handles updates.
+
+Once installed, quit ChatGPT and open **GPT Printer** from your applications menu. This launches ChatGPT with print support. Finish registration in your terminal.
 
 ```sh
 gpt-printer setup
