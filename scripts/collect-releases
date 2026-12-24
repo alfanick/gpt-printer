@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir releases
+gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+    --jq '.[] | select(.draft==false and .prerelease==false) | .tag_name' > releases/tags
+while read -r tag; do
+    [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+    gh release download "$tag" --dir "releases/$tag" \
+        --pattern "gpt-printer_${tag#v}-1_all.deb" --pattern "gpt-printer-${tag#v}-1.noarch.rpm" \
+        --pattern SHA256SUMS --pattern SHA256SUMS.asc
+done < releases/tags

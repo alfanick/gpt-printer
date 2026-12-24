@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Recreate the entire Pages site from versioned, signed release assets.
+set -euo pipefail
+# shellcheck source=scripts/signing.sh
+source scripts/signing.sh
+prepare_key --production
+input=${1:-releases}
+site=${2:-site}
+base=${REPOSITORY_URL:-https://alfanick.github.io/gpt-printer}
+mkdir -p "$(dirname "$site")"
+mkdir "$site"
+mkdir -p "$site/apt/pool" "$site/rpm"
+gpg --batch --armor --export-options export-minimal --export "$GPG_FINGERPRINT" > "$site/signing-key.asc"
+
+for directory in "$input"/v*; do
+    tag=${directory##*/}
+    [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+    version=${tag#v}
+    deb="gpt-printer_${version}-1_all.deb"
+    rpm="gpt-printer-$version-1.noarch.rpm"
+    (
+        cd "$directory"
+        verify SHA256SUMS.asc SHA256SUMS
+        for asset in "$deb" "$rpm"; do
+            awk -v name="$asset" '$2==name {print $1 "  " name}' SHA256SUMS | sha256sum --check --strict
+        done
+    )
+    cp "$directory/$deb" "$site/apt/pool/"
+    cp "$directory/$rpm" "$site/rpm/"
+done
+
+(
+    cd "$site/apt"
+    dpkg-scanpackages --multiversion pool /dev/null > Packages
+    gzip -n -c Packages > Packages.gz
+    apt-ftparchive -o APT::FTPArchive::Release::Origin=gpt-printer \
+        -o APT::FTPArchive::Release::Label=gpt-printer release . > ../Release.tmp
+    mv ../Release.tmp Release
+    sign --clearsign -o InRelease Release
+    sign --armor --detach-sign -o Release.gpg Release
+    verify InRelease
+    verify Release.gpg Release
+)
+createrepo_c "$site/rpm"
+sign --armor --detach-sign "$site/rpm/repodata/repomd.xml"
+verify "$site/rpm/repodata/repomd.xml.asc" "$site/rpm/repodata/repomd.xml"
+
+cat > "$site/gpt-printer.sources" <<SRC
+Types: deb
+URIs: $base/apt/
+Suites: ./
+Signed-By: /etc/apt/keyrings/gpt-printer.asc
+SRC
+cat > "$site/gpt-printer.repo" <<SRC
+[gpt-printer]
+name=GPT Printer
+baseurl=$base/rpm/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-gpt-printer
+SRC
+cat > "$site/index.html" <<HTML
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>GPT Printer packages</title>
+<style>body{font:18px/1.55 system-ui;margin:8vh auto;padding:1rem;max-width:40rem}code{overflow-wrap:anywhere}</style>
+<h1>GPT Printer</h1>
+<p>Print a PDF or images to ChatGPT Desktop on Linux.</p>
+<p><a href="https://github.com/alfanick/gpt-printer#readme">Installation instructions</a>
+ · <a href="https://github.com/alfanick/gpt-printer/releases">Releases</a></p>
+<p><a href="gpt-printer.sources">APT sources</a> · <a href="gpt-printer.repo">DNF repository</a>
+ · <a href="signing-key.asc">Signing key</a></p>
+<code>$GPG_FINGERPRINT</code></html>
+HTML

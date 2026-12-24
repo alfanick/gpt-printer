@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Stage the same files in every native package. Never install into a live root.
+set -euo pipefail
+dest=${1:?staging directory required}
+[[ "$dest" = /* && "$dest" != / ]]
+share=$dest/usr/share/gpt-printer
+install -Dm755 packaging/gpt-printer "$dest/usr/bin/gpt-printer"
+install -Dm644 packaging/gpt-printer.desktop "$dest/usr/share/applications/gpt-printer.desktop"
+install -Dm644 LICENSE "$dest/usr/share/licenses/gpt-printer/LICENSE"
+install -Dm644 gpt-printer-setup.py "$share/gpt-printer-setup.py"
+while IFS= read -r -d '' file; do
+    install -Dm644 "$file" "$share/$file"
+done < <(find gpt_printer -type f \( -name '*.py' -o -name '*.js' \) -print0)

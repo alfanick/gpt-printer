@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Run from a clean checkout. The Arch source archive uses the committed tree.
+set -euo pipefail
+version=$(scripts/version)
+out=$(realpath -m "${1:-dist}")
+mkdir -p "$out"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export SOURCE_DATE_EPOCH
+SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
+bash packaging/install "$work/deb"
+mkdir "$work/deb/DEBIAN"
+sed "s/@VERSION@/$version/g" packaging/control > "$work/deb/DEBIAN/control"
+install -Dm644 LICENSE "$work/deb/usr/share/doc/gpt-printer/copyright"
+dpkg-deb --root-owner-group --build "$work/deb" "$out/gpt-printer_${version}-1_all.deb"
+
+sed "s/@VERSION@/$version/g" packaging/gpt-printer.spec > "$work/gpt-printer.spec"
+rpmbuild -bb --define "_topdir $work/rpm" --define "project_root $PWD" \
+    --define "use_source_date_epoch_as_buildtime 1" --define "clamp_mtime_to_source_date_epoch 1" \
+    "$work/gpt-printer.spec"
+cp "$work/rpm/RPMS/noarch/gpt-printer-$version-1.noarch.rpm" "$out/"
+cp gpt-printer-setup.py "$out/"
+if [[ ${2:-} == --native-only ]]; then exit 0; fi
+
+src="gpt-printer-$version"
+git archive --prefix="$src/" HEAD | gzip -n > "$out/$src.tar.gz"
+sha=$(sha256sum "$out/$src.tar.gz" | cut -d' ' -f1)
+sed -e "s/@VERSION@/$version/g" -e "s/@SHA256@/$sha/g" packaging/PKGBUILD.in > "$out/PKGBUILD"

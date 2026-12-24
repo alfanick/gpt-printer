@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Print the next workflow operation: skip, publish, or rebuild.
+set -euo pipefail
+version=$(scripts/version)
+case "${1:-}" in
+    push)
+        before=${2:?previous revision}
+        if ! git cat-file -e "$before:gpt_printer/__init__.py" 2>/dev/null; then
+            echo skip # Bootstrap is explicit so signing can be configured first.
+            exit
+        fi
+        previous=$(scripts/version "$before")
+        [[ "$previous" != "$version" ]] || { echo skip; exit; }
+        dpkg --compare-versions "$version" gt "$previous" || { echo 'Version regression' >&2; exit 1; }
+        ;;
+    rebuild) echo rebuild; exit ;;
+    publish) ;;
+    *) exit 2 ;;
+esac
+latest=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+    --jq '.[] | select(.draft==false and .prerelease==false) | .tag_name' \
+    | sed -nE 's/^v([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' | sort -V | tail -1)
+if [[ "$latest" == "$version" ]]; then
+    echo rebuild
+elif [[ -z "$latest" ]] || dpkg --compare-versions "$version" gt "$latest"; then
+    echo publish
+else
+    echo 'This revision is behind a published version.' >&2
+    exit 1
+fi

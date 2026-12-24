@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+tag=v$(scripts/version)
+# A failed upload may have left a draft. Never mutate a published release.
+draft=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+    --jq ".[] | select(.tag_name==\"$tag\" and .draft==true) | .target_commitish")
+if [[ -n "$draft" ]]; then
+    [[ "$draft" == "$GITHUB_SHA" ]] || { echo 'Draft targets a different revision' >&2; exit 1; }
+    gh release upload "$tag" dist/* --clobber
+else
+    gh release create "$tag" dist/* --draft --target "$GITHUB_SHA" --generate-notes --title "$tag"
+fi
+gh release edit "$tag" --draft=false

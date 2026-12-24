@@ -1,0 +1,214 @@
+name: CI and release
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '27 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Release operation on main
+        type: choice
+        options: [rebuild, publish]
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi python3-gi-cairo python3-cairo gir1.2-gdkpixbuf-2.0 gir1.2-gtk-4.0 gir1.2-atspi-2.0 \
+            python3-coverage python3-pil poppler-utils cups-ipp-utils desktop-file-utils xvfb xauth shellcheck
+          pipx install ruff==0.15.2
+          pipx install mypy==1.18.2
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - name: Check source and workflows
+        run: |
+          ruff check .
+          ruff format --check .
+          mypy --ignore-missing-imports --follow-imports=skip gpt_printer
+          shellcheck -x scripts/* packaging/install packaging/gpt-printer
+          desktop-file-validate packaging/gpt-printer.desktop
+          "$(go env GOPATH)/bin/actionlint"
+          git diff --check
+      - name: Test without a ChatGPT account
+        run: |
+          export GPT_PRINTER_CHROMIUM
+          GPT_PRINTER_CHROMIUM="$(command -v google-chrome)"
+          xvfb-run -a /usr/bin/python3 -m coverage run --source=gpt_printer -m unittest discover -s tests -v
+          /usr/bin/python3 -m coverage report --show-missing
+      - name: Check documentation and render the real GTK chooser
+        run: |
+          /usr/bin/python3 tools/check_docs.py
+          /usr/bin/python3 tools/screenshot.py "$RUNNER_TEMP/chooser.png"
+          test -s "$RUNNER_TEMP/chooser.png"
+
+  codeql:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: python
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+
+  packages:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y rpm createrepo-c apt-utils dpkg-dev gnupg
+      - run: scripts/package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: dist/
+          if-no-files-found: error
+      - name: Test the signed repositories with a disposable key
+        run: scripts/check-repositories
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-repositories
+          path: build/test-site/
+          retention-days: 1
+
+  install:
+    needs: packages
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04]
+        image: [ubuntu:24.04, ubuntu:26.04, debian:13, registry.fedoraproject.org/fedora:43, registry.fedoraproject.org/fedora:44, archlinux:base]
+        include:
+          - runner: ubuntu-24.04-arm
+            image: debian:13
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: dist/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-repositories
+          path: site/
+      - name: Install using the native package manager
+        run: |
+          docker run --rm -v "$PWD/site:/repo:ro" -v "$PWD/dist:/dist:ro" \
+            -v "$PWD/scripts/check-install:/check-install:ro" "${{ matrix.image }}" bash /check-install
+
+  plan:
+    needs: [quality, codeql, install]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    outputs:
+      operation: ${{ steps.plan.outputs.operation }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUEST: ${{ inputs.operation || 'push' }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          operation=$(scripts/release-plan "$REQUEST" "$BEFORE")
+          echo "operation=$operation" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: plan
+    if: needs.plan.outputs.operation == 'publish'
+    concurrency: publish-release
+    environment: signing
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: dist/
+      - run: sudo apt-get update && sudo apt-get install -y rpm gnupg
+      - name: Sign RPM and checksum manifest
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          GPG_FINGERPRINT: ${{ vars.GPG_FINGERPRINT }}
+        run: scripts/sign-release
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+          create-storage-record: false
+      - name: Publish completed draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/publish-release
+
+  repositories:
+    needs: [plan, release]
+    if: >-
+      always() && !cancelled() && needs.plan.result == 'success' &&
+      (needs.release.result == 'success' || needs.plan.outputs.operation == 'rebuild')
+    runs-on: ubuntu-24.04
+    environment: signing
+    concurrency: repository-builder
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y apt-utils dpkg-dev createrepo-c gnupg
+      - name: Collect versioned packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/collect-releases
+      - name: Verify packages and sign both repositories
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          GPG_FINGERPRINT: ${{ vars.GPG_FINGERPRINT }}
+        run: scripts/repositories
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site/
+
+  pages:
+    needs: repositories
+    if: always() && !cancelled() && needs.repositories.result == 'success'
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency: github-pages
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

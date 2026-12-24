@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# The calling job supplies already-built packages. Never use the production key.
+set -euo pipefail
+export LC_ALL=C
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+release="$work/v$(scripts/version)"
+cp -R dist "$release"
+scripts/sign-release --test "$release"
+export GPG_PRIVATE_KEY GPG_FINGERPRINT
+GPG_PRIVATE_KEY=$(cat "$work/ci-private.asc")
+rm "$work/ci-private.asc"
+GPG_FINGERPRINT=$(gpg --show-keys --with-colons "$release/signing-key.asc" | awk -F: '$1=="fpr"{print $10;exit}')
+
+# Build a second version in isolation. The CI key signs both sets of assets.
+# Nothing from this fixture enters dist/ or the production release collector.
+if [[ $release != "$work/v0.0.0" ]]; then
+    mkdir "$work/fixture"
+    cp -R gpt_printer gpt-printer-setup.py packaging scripts LICENSE "$work/fixture/"
+    (
+        cd "$work/fixture"
+        printf '__version__ = "0.0.0"\n' > gpt_printer/__init__.py
+        SOURCE_DATE_EPOCH=946684800 scripts/package "$work/v0.0.0" --native-only
+    )
+    scripts/sign-release --native-only "$work/v0.0.0"
+fi
+scripts/repositories "$work" build/test-site
+if [[ $release != "$work/v0.0.0" ]]; then
+    test -s build/test-site/apt/pool/gpt-printer_0.0.0-1_all.deb
+    test -s build/test-site/rpm/gpt-printer-0.0.0-1.noarch.rpm
+fi
+(
+    cd "$release"
+    sha256sum --check --strict SHA256SUMS
+)
+# Reject a substituted pool package before publishing any generated indexes.
+printf 'modified' >> "$release"/gpt-printer_*.deb
+if scripts/repositories "$work" "$work/bad-site" > "$work/tamper.log" 2>&1; then
+    echo 'Accepted a tampered package!' >&2
+    exit 1
+fi
+grep -q 'all.deb: FAILED' "$work/tamper.log" || { cat "$work/tamper.log"; exit 1; }
+echo 'Rejected the modified package.'

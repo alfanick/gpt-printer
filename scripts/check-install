@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Run only in a disposable container. Mount the site under /repo, dist under /dist.
+set -euo pipefail
+[[ -d /repo && -d /dist && ( -e /.dockerenv || -e /run/.containerenv ) ]] || exit 2
+archive=$(basename /dist/gpt-printer-*.tar.gz .tar.gz)
+expected=${archive#gpt-printer-}
+
+check_version() {
+    local actual
+    actual=$(gpt-printer --version)
+    echo "$actual (expected $1)"
+    [[ "$actual" == "gpt-printer $1" ]]
+}
+
+if command -v apt-get >/dev/null; then
+    export DEBIAN_FRONTEND=noninteractive
+    install -Dm644 /repo/signing-key.asc /etc/apt/keyrings/gpt-printer.asc
+    sed 's|^URIs: .*|URIs: file:///repo/apt/|' /repo/gpt-printer.sources > /etc/apt/sources.list.d/gpt-printer.sources
+    apt-get -o APT::Update::Error-Mode=any update
+    apt-get -y --no-install-recommends install gpt-printer
+    if [[ $expected != 0.0.0 && -f /repo/apt/pool/gpt-printer_0.0.0-1_all.deb ]]; then
+        check_version "$expected"
+        apt-get -y --no-install-recommends --allow-downgrades install gpt-printer=0.0.0-1
+        check_version 0.0.0
+        apt-get -y --no-install-recommends --only-upgrade install gpt-printer
+    fi
+elif command -v dnf >/dev/null; then
+    install -Dm644 /repo/signing-key.asc /etc/pki/rpm-gpg/RPM-GPG-KEY-gpt-printer
+    sed 's|^baseurl=.*|baseurl=file:///repo/rpm/|' /repo/gpt-printer.repo > /etc/yum.repos.d/gpt-printer.repo
+    dnf -y --setopt=install_weak_deps=False install gpt-printer
+    if [[ $expected != 0.0.0 && -f /repo/rpm/gpt-printer-0.0.0-1.noarch.rpm ]]; then
+        check_version "$expected"
+        dnf -y --setopt=install_weak_deps=False downgrade gpt-printer-0.0.0-1.noarch
+        check_version 0.0.0
+        dnf -y --setopt=install_weak_deps=False upgrade gpt-printer
+    fi
+elif command -v pacman >/dev/null; then
+    pacman -Syu --noconfirm --needed base-devel
+    work=$(mktemp -d)
+    cp /dist/PKGBUILD /dist/gpt-printer-*.tar.gz "$work/"
+    cd "$work"
+    chown -R nobody .
+    # Preinstall dependencies from the same PKGBUILD before building without root.
+    runuser -u nobody -- makepkg --printsrcinfo > info
+    mapfile -t deps < <(awk '$1=="depends"{split($3,p,/[><=]/);print p[1]}' info)
+    pacman -S --needed --noconfirm "${deps[@]}"
+    runuser -u nobody -- makepkg
+    pacman -U --noconfirm ./gpt-printer-*.pkg.tar.zst
+else
+    exit 1
+fi
+export PATH="/usr/sbin:/usr/bin:/sbin:/bin"
+gpt-printer --help
+check_version "$expected"
+test -f /usr/share/applications/gpt-printer.desktop
+for exe in ippeveprinter ipptool lpadmin lpstat pdfinfo pdftocairo systemctl sudo; do command -v "$exe"; done
+/usr/bin/python3 -I - <<'PY'
+import cairo
+import gi
+import sys
+import tempfile
+from pathlib import Path
+gi.require_foreign("cairo")
+for namespace, version in [("Gtk", "4.0"), ("Gdk", "4.0"), ("GdkPixbuf", "2.0"), ("Atspi", "2.0")]:
+    gi.require_version(namespace, version)
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango, GdkPixbuf, Atspi
+sys.path.insert(0, "/usr/share/gpt-printer")
+from gpt_printer import bridge, chooser, gui, jobs
+with tempfile.TemporaryDirectory() as temp:
+    source = Path(temp) / "sample.png"
+    dest = source.with_suffix(".pdf")
+    cairo.ImageSurface(cairo.FORMAT_ARGB32, 10, 10).write_to_png(str(source))
+    jobs._image_pdf(source, dest)
+    assert dest.read_bytes().startswith(b"%PDF-")
+PY
