@@ -36,14 +36,15 @@ fi
 )
 # Exercise the piped bootstrap offline using the actual signed test assets.
 (
-    export release
-    # Exported to the child Bash process below.
-    # shellcheck disable=SC2329
-    curl() {
-        local url=${!#}
-        cp "$release/${url##*/}" .
-    }
-    export -f curl
+    mkdir "$work/bin"
+    cat > "$work/bin/curl" <<'MOCK'
+#!/usr/bin/env bash
+set -eu
+url=${!#}
+cp "$release/${url##*/}" .
+MOCK
+    chmod +x "$work/bin/curl"
+    export release PATH="$work/bin:$PATH"
     bash -s -- --help < build/test-site/setup.sh > "$work/help"
     grep -q 'doctor' "$work/help"
     sed 's/readonly fingerprint=.*/readonly fingerprint=WRONG/' build/test-site/setup.sh > "$work/wrong-key.sh"
